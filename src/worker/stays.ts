@@ -1,5 +1,6 @@
 import type { z } from "zod";
-import type { createStaySchema, Property, Stay, updateStaySchema } from "../shared/api";
+import type { Property, Stay } from "../shared/api";
+import type { createStaySchema, updateStaySchema } from "../shared/schemas";
 import { addDays, listNights, todayIn } from "../shared/dates";
 import { HttpError, isUniqueViolation } from "./http";
 
@@ -14,7 +15,7 @@ const frenchDate = (date: string) =>
   new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(date));
 
 /** Libère les holds échus d'une chambre ; le déclencheur SQL supprime leurs nuits. */
-const expireHolds = (db: D1Database, roomId: string, now: number) =>
+export const expireHolds = (db: D1Database, roomId: string, now: number) =>
   db
     .prepare(
       `UPDATE stays SET status = 'expired', updated_at = ?
@@ -23,7 +24,7 @@ const expireHolds = (db: D1Database, roomId: string, now: number) =>
     .bind(now, roomId, now);
 
 /** N'écrit les nuits que si le séjour existe, est actif et n'en occupe pas déjà. */
-const claimNights = (db: D1Database, stayId: string, checkIn: string, checkOut: string) =>
+export const claimNights = (db: D1Database, stayId: string, checkIn: string, checkOut: string) =>
   db
     .prepare(
       `INSERT INTO room_nights (room_id, night, stay_id)
@@ -33,7 +34,7 @@ const claimNights = (db: D1Database, stayId: string, checkIn: string, checkOut: 
     )
     .bind(JSON.stringify(listNights(checkIn, checkOut)), stayId);
 
-async function conflictError(db: D1Database, roomId: string, stayId: string, checkIn: string, checkOut: string) {
+export async function conflictError(db: D1Database, roomId: string, stayId: string, checkIn: string, checkOut: string) {
   const other = await db
     .prepare(
       `SELECT check_in AS checkIn, check_out AS checkOut FROM stays

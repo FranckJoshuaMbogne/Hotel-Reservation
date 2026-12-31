@@ -18,8 +18,12 @@ export const plural = (count: number, one: string, many = `${one}s`) => `${count
 /** Couleur et libellé d'un séjour, partagés par la liste du jour et le calendrier. */
 export function describeStay(stay: Stay): { tone: "guest" | "blocked" | "pending"; label: string } {
   if (stay.kind === "blocked") return { tone: "blocked", label: stay.note || "Bloquée" };
-  if (stay.status === "hold" || stay.status === "verifying") {
-    return { tone: "pending", label: stay.guestName || "En attente de paiement" };
-  }
+  if (stay.status === "hold" || stay.status === "verifying") return { tone: "pending", label: stay.guestName };
   return { tone: "guest", label: stay.guestName || "Client direct" };
+}
+
+/** Numéro au format international pour wa.me ; un numéro camerounais à 9 chiffres reçoit l'indicatif 237. */
+export function whatsappLink(phone: string, message: string): string {
+  const digits = phone.replace(/\D/g, "").replace(/^00/, "");
+  return `https://wa.me/${digits.length === 9 ? `237${digits}` : digits}?text=${encodeURIComponent(message)}`;
 }

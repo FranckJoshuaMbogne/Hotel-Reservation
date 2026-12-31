@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Calendar } from "../shared/api";
 import { api, ApiError } from "./api";
 
-const messageOf = (error: unknown) =>
+export const messageOf = (error: unknown) =>
   error instanceof ApiError ? error.message : "Un problème est survenu. Réessayez dans un instant.";
 
 /** Exécute une action en gérant l'attente, l'erreur et le double appui. */
@@ -27,38 +27,42 @@ export function useAction() {
   return { pending, error, run };
 }
 
-/** Calendrier d'un établissement, rafraîchi au retour sur l'application et chaque minute. */
-export function useCalendar(propertyId: string, from: string | undefined, days: number) {
-  const [data, setData] = useState<Calendar>();
+/** Lit une adresse de l'API, puis la relit à intervalle régulier et au retour sur l'application. */
+export function useLive<T>(path: string, intervalMs = 60_000) {
+  const [data, setData] = useState<T>();
   const [error, setError] = useState("");
   const latest = useRef(0);
 
   const reload = useCallback(async () => {
     const request = ++latest.current;
-    const query = new URLSearchParams({ days: String(days), ...(from && { from }) });
     try {
-      const calendar = await api<Calendar>(`/properties/${propertyId}/calendar?${query}`);
+      const value = await api<T>(path);
       if (request !== latest.current) return;
-      setData(calendar);
+      setData(value);
       setError("");
     } catch (cause) {
       if (request !== latest.current) return;
       setError(messageOf(cause));
       if (cause instanceof ApiError && cause.code === "unauthenticated") location.assign("/connexion");
     }
-  }, [propertyId, from, days]);
+  }, [path]);
 
   useEffect(() => {
     void reload();
     const refresh = () => document.visibilityState === "visible" && void reload();
-    const timer = setInterval(refresh, 60_000);
+    const timer = setInterval(refresh, intervalMs);
     document.addEventListener("visibilitychange", refresh);
     return () => {
       latest.current++;
       clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [reload]);
+  }, [reload, intervalMs]);
 
   return { data, error, reload };
+}
+
+export function useCalendar(propertyId: string, from: string | undefined, days: number) {
+  const query = new URLSearchParams({ days: String(days), ...(from && { from }) });
+  return useLive<Calendar>(`/properties/${propertyId}/calendar?${query}`);
 }

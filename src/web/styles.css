@@ -185,3 +185,41 @@ input, select {
   main { padding-top: 28px; padding-bottom: 48px; }
   .sheet { width: 480px; margin: auto; border-radius: 14px; }
 }
+
+.tabs b { margin-left: 4px; padding: 1px 6px; border-radius: 10px; background: #a62b1f; color: #fff; font-size: 0.75rem; }
+.tabs span { position: relative; }
+@media (max-width: 400px) { .tabs a { font-size: 0.75rem; } .tabs b { position: absolute; top: -16px; right: -6px; } }
+.link { overflow-wrap: anywhere; font-weight: 600; }
+.group { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.group legend { padding: 0 6px; }
+.card { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.reference { display: grid; }
+.reference strong { font-size: 1.35rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; user-select: all; }
+
+.guest-top { display: grid; justify-items: center; }
+.guest-top > * { width: 100%; max-width: 528px; margin: 0 !important; }
+.guest-top strong { font-size: 1.15rem; }
+main.guest { max-width: 560px; padding-bottom: 48px; }
+.resume { display: grid; padding: 12px 14px; border-radius: var(--radius); background: var(--amber); text-decoration: none; }
+.steps { display: grid; gap: 24px; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.steps li { position: relative; display: grid; gap: 10px; padding-left: 42px; counter-increment: step; }
+.steps li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: -2px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--brand);
+  color: #fff;
+  font-weight: 700;
+}
+.code { padding: 14px; border: 2px solid var(--brand); border-radius: var(--radius); background: var(--surface); font-size: 1.3rem; font-weight: 700; text-align: center; overflow-wrap: anywhere; user-select: all; font-variant-numeric: tabular-nums; }
+.countdown { padding: 10px 14px; border-radius: var(--radius); background: var(--brand-soft); }
+.countdown.urgent { background: var(--amber); }
+.countdown strong { font-variant-numeric: tabular-nums; }
+dl { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 0; }
+dd { margin: 0; font-weight: 600; text-align: right; }

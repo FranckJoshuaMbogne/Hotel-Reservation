@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { api } from "../api";
 import { PropertyForm } from "../components/PropertyForm";
-import { ErrorText, Sheet } from "../components/ui";
+import { PaymentSettingsForm } from "../components/PaymentSettingsForm";
+import { CopyButton, ErrorText, Sheet } from "../components/ui";
 import { useAction } from "../hooks";
 import { useSession } from "../session";
 
@@ -11,10 +12,21 @@ export function SettingsPage({ onSignedOut }: { onSignedOut: () => void }) {
   const [saved, setSaved] = useState(false);
   const { pending, error, run } = useAction();
   const trialEnd = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long" }).format(me.trialEndsAt);
+  const pageUrl = `${location.origin}/r/${property.slug}`;
   return (
     <main>
       <h1>Réglages</h1>
       <p className="lead">Période gratuite jusqu'au {trialEnd}.</p>
+      <section>
+        <h2>Votre page de réservation</h2>
+        <p className="muted">Partagez ce lien sur WhatsApp ou Facebook : vos clients réservent sans commission.</p>
+        <p className="link">{pageUrl}</p>
+        <div className="row">
+          <CopyButton value={pageUrl} label="Copier le lien" />
+          <a className="button" href={pageUrl} target="_blank" rel="noreferrer">Voir la page</a>
+        </div>
+      </section>
+      {canManage && <PaymentSettingsForm key={`pay-${property.id}`} />}
       {canManage && (
         <section>
           <h2>{property.name}</h2>

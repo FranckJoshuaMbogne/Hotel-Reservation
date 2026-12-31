@@ -1,7 +1,8 @@
 import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
-import { credentialsSchema, type Me, type Property, type Role, signupSchema } from "../shared/api";
+import type { Me, Property, Role } from "../shared/api";
+import { credentialsSchema, signupSchema } from "../shared/schemas";
 import { hashPassword, randomToken, sha256, verifyPassword } from "./crypto";
 import type { AppEnv, SessionUser } from "./env";
 import { HttpError, isUniqueViolation, readBody } from "./http";
@@ -40,7 +41,7 @@ async function startSession(c: Context<AppEnv>, userId: string) {
   });
 }
 
-async function limit(c: Context<AppEnv>, action: string, subject: string) {
+export async function limit(c: Context<AppEnv>, action: string, subject: string) {
   const ip = c.req.header("cf-connecting-ip") ?? "local";
   const { success } = await c.env.AUTH_LIMITER.limit({ key: `${action}:${ip}:${subject}` });
   if (!success) throw new HttpError(429, "rate_limited", "Trop de tentatives. Réessayez dans une minute.");
