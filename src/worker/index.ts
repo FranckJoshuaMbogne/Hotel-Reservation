@@ -5,6 +5,7 @@ import { auth } from "./auth";
 import type { AppEnv } from "./env";
 import { HttpError } from "./http";
 import { properties } from "./properties";
+import { publicBooking } from "./public";
 
 const app = new Hono<AppEnv>().basePath("/api");
 
@@ -26,6 +27,7 @@ app.get("/health", async (c) => {
 });
 app.route("/auth", auth);
 app.route("/properties", properties);
+app.route("/public", publicBooking);
 
 app.notFound((c) => c.json<ApiErrorBody>({ error: { code: "not_found", message: "Page introuvable." } }, 404));
 app.onError((error, c) => {

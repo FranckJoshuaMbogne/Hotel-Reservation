@@ -1,13 +1,12 @@
 import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
-import {
-  type Calendar, createRoomsSchema, createStaySchema, type Property, propertySchema, type Role, type Room,
-  updateRoomSchema, updateStaySchema,
-} from "../shared/api";
+import type { Calendar, PaymentsToHandle, PaymentSettings, Property, Role, Room } from "../shared/api";
+import { confirmPaymentSchema, createRoomsSchema, createStaySchema, paymentSettingsSchema, propertySchema, refundSchema, rejectPaymentSchema, updateRoomSchema, updateStaySchema } from "../shared/schemas";
 import { addDays, isDate, todayIn } from "../shared/dates";
 import { PROPERTY_COLUMNS, requireUser } from "./auth";
 import type { AppEnv } from "./env";
 import { HttpError, isUniqueViolation, readBody } from "./http";
+import { confirmPayment, listToHandle, readPaymentSettings, recordRefund, rejectPayment, savePaymentSettings } from "./payments";
 import { cancelStay, createStay, listStays, updateStay } from "./stays";
 
 const ROOM_COLUMNS = `id, name, category, capacity, price_per_night AS pricePerNight, deposit_amount AS depositAmount`;
@@ -183,4 +182,28 @@ export const properties = new Hono<AppEnv>()
   .post("/:propertyId/stays/:stayId/cancel", async (c) => {
     await cancelStay(c.env.DB, c.get("property"), c.req.param("stayId"));
     return c.json({ ok: true });
+  })
+  .get("/:propertyId/payment-settings", async (c) =>
+    c.json<PaymentSettings>(await readPaymentSettings(c.env.DB, c.get("property").id)))
+  .put("/:propertyId/payment-settings", requireManager, async (c) => {
+    await savePaymentSettings(c.env.DB, c.get("property").id, await readBody(c, paymentSettingsSchema));
+    return c.json({ ok: true });
+  })
+  .get("/:propertyId/payments", async (c) =>
+    c.json<PaymentsToHandle>(await listToHandle(c.env.DB, c.get("property").id)))
+  .post("/:propertyId/payments/:paymentId/confirm", async (c) => {
+    const { receivedAmount } = await readBody(c, confirmPaymentSchema);
+    return c.json(
+      await confirmPayment(c.env.DB, c.get("property"), c.get("user").id, c.req.param("paymentId"), receivedAmount),
+    );
+  })
+  .post("/:propertyId/payments/:paymentId/reject", async (c) => {
+    const { release } = await readBody(c, rejectPaymentSchema);
+    await rejectPayment(c.env.DB, c.get("property"), c.get("user").id, c.req.param("paymentId"), release);
+    return c.json({ ok: true });
+  })
+  .post("/:propertyId/payments/:paymentId/refunds", requireManager, async (c) => {
+    const input = await readBody(c, refundSchema);
+    await recordRefund(c.env.DB, c.get("property").id, c.get("user").id, c.req.param("paymentId"), input);
+    return c.json({ ok: true }, 201);
   });

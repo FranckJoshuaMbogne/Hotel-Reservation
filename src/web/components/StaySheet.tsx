@@ -1,4 +1,5 @@
 import { type FormEvent, useState } from "react";
+import { Link } from "react-router";
 import type { Room, Stay } from "../../shared/api";
 import { addDays, nightsBetween } from "../../shared/dates";
 import { api } from "../api";
@@ -68,6 +69,8 @@ export function StaySheet({ target, today, onClose, onSaved }: Props) {
       <Sheet title={title} onClose={onClose}>
         <p><strong>{describeStay(stay).label}</strong></p>
         <p>Du {shortDate(stay.checkIn)} au {shortDate(stay.checkOut)}, {money(stay.totalAmount, property.currency)}</p>
+        {stay.status === "hold" && <p className="muted">Le client est en train de payer. La chambre se libère seule s'il abandonne.</p>}
+        {stay.status === "verifying" && <Link className="button primary" to="/paiements">Vérifier le paiement</Link>}
         {stay.guestPhone && <p><a href={`tel:${stay.guestPhone}`}>{stay.guestPhone}</a></p>}
       </Sheet>
     );

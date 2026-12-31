@@ -4,9 +4,11 @@ Réservation de chambres pour hôtels, motels et meublés, pensée d'abord pour 
 
 ## État
 
-Le sprint 1 est en place : comptes, établissements, chambres et calendrier anti-surbooking.
-Les clients ne peuvent pas encore réserver eux-mêmes. Il manque aussi la réinitialisation du mot de passe
-et l'invitation de collègues.
+- **Sprint 1 :** comptes, établissements, chambres et calendrier anti-surbooking.
+- **Sprint 2 :** page de réservation par établissement (`/r/nom`), blocage de 15 minutes, code USSD marchand,
+  saisie de la référence, puis confirmation ou rejet par le gérant.
+
+Il manque encore le pass QR, les alertes par e-mail, la réinitialisation du mot de passe et l'invitation de collègues.
 
 ## Développer
 
@@ -29,8 +31,13 @@ Les types et validations communs sont dans `src/shared`.
   `(room_id, night)`. Un séjour et ses nuits s'écrivent dans une même transaction : si une nuit est déjà prise,
   rien n'est enregistré. Tout nouveau parcours de réservation doit passer par cette table.
 - **Dates.** Un séjour occupe les nuits de l'arrivée incluse au départ exclu, à l'heure de l'établissement.
-- **Paiement.** Il n'y a pas d'agrégateur. L'établissement affiche ses codes marchands, le client saisit sa
-  référence de transaction et le gérant confirme. Les tables existent, les écrans arrivent au sprint 2.
+- **Paiement.** Il n'y a pas d'agrégateur : l'application ne sait jamais seule si l'argent est arrivé. Le client
+  compose le code marchand, saisit sa référence, et le gérant confirme. Une référence ne sert qu'une fois par
+  établissement et par opérateur.
+- **Retards.** Un client qui déclare son paiement après les 15 minutes récupère sa chambre si elle est libre.
+  Sinon son paiement reste suivi jusqu'au remboursement.
+- **Charte.** Les couleurs et le logo d'un établissement sont dans `properties` (`brand_color`, `accent_color`,
+  `logo_path`). Celle de Nid Hotel s'applique avec `seeds/nid-hotel.sql`.
 
 ## Mettre en ligne sur Cloudflare
 

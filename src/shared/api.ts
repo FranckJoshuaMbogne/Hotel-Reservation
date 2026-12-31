@@ -1,86 +1,33 @@
-import { z } from "zod";
-import { isDate, nightsBetween } from "./dates";
+// Types et constantes partagés. Les schémas de validation sont dans schemas.ts, côté serveur seulement :
+// l'interface n'embarque ainsi pas la bibliothèque de validation.
 
 export const MAX_NIGHTS = 365;
 export const MAX_ROOMS_PER_REQUEST = 50;
 
-const text = (max: number) => z.string().trim().max(max);
-const required = (max: number, message: string) => text(max).min(1, message);
-const phone = z
-  .string()
-  .transform((v) => v.replace(/[\s.()-]/g, ""))
-  .pipe(z.string().regex(/^\+?\d{8,15}$/, "Numéro de téléphone invalide."));
-const amount = z.number().int("Montant sans décimales.").min(0).max(100_000_000);
-const date = z.string().refine(isDate, "Date invalide.");
+export const MAX_ONLINE_NIGHTS = 30;
+export const OPERATORS = ["mtn", "orange"] as const;
+export type Operator = (typeof OPERATORS)[number];
+export const OPERATOR_NAMES: Record<Operator, string> = { mtn: "MTN Mobile Money", orange: "Orange Money" };
 
-export const credentialsSchema = z.object({
-  email: z.string().trim().toLowerCase().max(200).pipe(z.email("Adresse e-mail invalide.")),
-  password: z.string().min(1, "Mot de passe requis.").max(200),
-});
-
-export const signupSchema = credentialsSchema.extend({
-  name: required(100, "Indiquez votre nom."),
-  phone,
-  password: z.string().min(8, "Le mot de passe doit faire au moins 8 caractères.").max(200),
-});
-
-export const propertySchema = z.object({
-  name: required(100, "Indiquez le nom de l'établissement."),
-  type: z.enum(["hotel", "motel", "furnished"]),
-  city: required(80, "Indiquez la ville."),
-  district: text(80).default(""),
-  phone,
-});
-
-const roomFields = {
-  category: text(60),
-  capacity: z.number().int().min(1).max(30),
-  pricePerNight: amount,
-  depositAmount: amount,
-};
-const roomName = required(40, "Indiquez le nom ou le numéro de la chambre.");
-
-export const createRoomsSchema = z.object({
-  names: z
-    .array(roomName)
-    .min(1)
-    .max(MAX_ROOMS_PER_REQUEST)
-    .refine((n) => new Set(n.map((v) => v.toLowerCase())).size === n.length, "Deux chambres ont le même nom."),
-  ...roomFields,
-});
-
-export const updateRoomSchema = z.object({ name: roomName, ...roomFields });
-
-const validRange = (v: { checkIn: string; checkOut: string }) => {
-  const nights = nightsBetween(v.checkIn, v.checkOut);
-  return nights >= 1 && nights <= MAX_NIGHTS;
-};
-const rangeError = { message: "Le départ doit être après l'arrivée (365 nuits maximum).", path: ["checkOut"] };
-
-const stayFields = {
-  checkIn: date,
-  checkOut: date,
-  guestName: text(100).default(""),
-  guestPhone: text(30).default(""),
-  note: text(500).default(""),
-};
-
-export const createStaySchema = z
-  .object({
-    /** Généré par le client : renvoyer la même demande après une coupure réseau ne crée pas de doublon. */
-    id: z.uuid(),
-    roomId: z.string().min(1).max(64),
-    kind: z.enum(["direct", "blocked"]),
-    ...stayFields,
-  })
-  .refine(validRange, rangeError);
-
-export const updateStaySchema = z.object(stayFields).refine(validRange, rangeError);
+/** Remplace {montant} dans le code marchand saisi par l'établissement. */
+export const ussdFor = (template: string, amount: number) => template.replaceAll("{montant}", String(amount));
 
 export type Role = "owner" | "manager" | "receptionist";
-export type PropertyType = z.infer<typeof propertySchema>["type"];
+export type PropertyType = "hotel" | "motel" | "furnished";
 
-export interface Property {
+export interface PaymentSettings {
+  advancePercent: number;
+  channels: { operator: Operator; ussdCode: string; merchantName: string }[];
+}
+
+/** Charte de l'établissement ; null : présentation par défaut. */
+export interface Branding {
+  brandColor: string | null;
+  accentColor: string | null;
+  logoPath: string | null;
+}
+
+export interface Property extends Branding {
   id: string;
   slug: string;
   name: string;
@@ -127,6 +74,53 @@ export interface Calendar {
   days: number;
   rooms: Room[];
   stays: Stay[];
+}
+
+export interface PublicProperty extends Pick<Property, "slug" | "name" | "type" | "city" | "district" | "phone" | "currency">, Branding {
+  today: string;
+  /** Faux tant que l'établissement n'a enregistré aucun code marchand. */
+  bookable: boolean;
+}
+
+export interface Booking {
+  property: PublicProperty;
+  roomName: string;
+  checkIn: string;
+  checkOut: string;
+  guestName: string;
+  totalAmount: number;
+  advanceAmount: number;
+  depositAmount: number;
+  /** late : paiement déclaré ou reçu, mais la chambre a été reprise après l'expiration du blocage. */
+  state: "awaiting_payment" | "verifying" | "confirmed" | "expired" | "late" | "cancelled";
+  /** Durée restante plutôt qu'une heure : l'horloge du téléphone peut être fausse. */
+  expiresInMs: number;
+  /** La dernière référence déclarée n'a pas été retrouvée par l'établissement. */
+  rejectedReference: string | null;
+  reference: string | null;
+  channels: { operator: Operator; code: string; merchantName: string }[];
+}
+
+export interface PaymentToHandle {
+  id: string;
+  operator: Operator;
+  reference: string;
+  amount: number;
+  receivedAmount: number | null;
+  refundedAmount: number;
+  declaredAt: number;
+  roomName: string;
+  checkIn: string;
+  checkOut: string;
+  guestName: string;
+  guestPhone: string;
+  /** La chambre n'est plus gardée pour ce client. */
+  roomLost: boolean;
+}
+
+export interface PaymentsToHandle {
+  toReview: PaymentToHandle[];
+  toRefund: PaymentToHandle[];
 }
 
 export interface ApiErrorBody {
