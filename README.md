@@ -8,8 +8,10 @@ Réservation de chambres pour hôtels, motels et meublés, pensée d'abord pour 
 - **Sprint 2 :** page de réservation par établissement (`/r/nom`), blocage de 15 minutes, code USSD marchand,
   saisie de la référence, puis confirmation ou rejet par le gérant.
 - **Sprint 3 :** sieste de quelques heures, au comptoir et en ligne, avec des horaires réglables.
+- **Sprint 4 :** pass QR signé, scan à la réception, arrivée et départ, état des chambres (prête, occupée, à nettoyer),
+  alertes dans le tableau de bord, Wi-Fi et règles affichés au client arrivé.
 
-Il manque encore le pass QR, les alertes par e-mail, la réinitialisation du mot de passe et l'invitation de collègues.
+Il manque encore les alertes par e-mail, la prolongation par le client, la réinitialisation du mot de passe et l'invitation de collègues.
 
 ## Développer
 
@@ -40,6 +42,11 @@ Les types et validations communs sont dans `src/shared`.
   établissement et par opérateur.
 - **Retards.** Un client qui déclare son paiement après les 15 minutes récupère sa chambre si elle est libre.
   Sinon son paiement reste suivi jusqu'au remboursement.
+- **Pass.** Le QR contient l'adresse `/passe/…` avec l'identifiant du séjour, une échéance et une signature HMAC. Il change
+  toutes les 5 minutes. Il ne donne aucun droit seul : il faut être connecté à l'établissement, et un séjour ne passe
+  qu'une fois de « confirmé » à « arrivé ».
+- **État des chambres.** Des déclencheurs le font suivre l'arrivée et le départ du client. Seul le passage entre « à
+  nettoyer » et « prête » se fait à la main.
 - **Charte.** Les couleurs et le logo d'un établissement sont dans `properties` (`brand_color`, `accent_color`,
   `logo_path`). Celle de Nid Hotel s'applique avec `seeds/nid-hotel.sql`.
 

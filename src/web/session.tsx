@@ -1,5 +1,11 @@
 import { createContext, useContext } from "react";
-import type { Me, PaymentsToHandle, Property } from "../shared/api";
+import type { Desk, Me, PaymentsToHandle, Property } from "../shared/api";
+
+interface Live<T> {
+  data?: T;
+  error: string;
+  reload: () => Promise<void>;
+}
 
 export interface Session {
   me: Me;
@@ -7,7 +13,8 @@ export interface Session {
   canManage: boolean;
   selectProperty: (id: string) => void;
   reload: () => Promise<void>;
-  payments: { data?: PaymentsToHandle; error: string; reload: () => Promise<void> };
+  payments: Live<PaymentsToHandle>;
+  desk: Live<Desk>;
 }
 
 export const SessionContext = createContext<Session | null>(null);

@@ -146,6 +146,12 @@ export const declarePaymentSchema = z.object({
     .pipe(z.string().regex(/^[A-Z0-9.\-_/]{4,40}$/, "Recopiez la référence reçue par SMS, sans autre texte.")),
 });
 
+export const arrivalSchema = z.object({ balanceReceived: amount, depositReceived: amount });
+export const departureSchema = z.object({ depositReturned: amount });
+export const roomStatusSchema = z.object({ status: z.enum(["ready", "dirty"]) });
+export const arrivalTimeSchema = z.object({ arrivalMin: minute.max(1439) });
+export const stayInfoSchema = z.object({ wifiName: text(60), wifiPassword: text(80), houseRules: text(2000) });
+
 export const confirmPaymentSchema = z.object({ receivedAmount: amount.min(1, "Indiquez le montant reçu.") });
 export const rejectPaymentSchema = z.object({ release: z.boolean() });
 export const refundSchema = z.object({

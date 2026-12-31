@@ -77,6 +77,47 @@ export interface Room {
   napPrice: number;
 }
 
+export type RoomStatus = "ready" | "occupied" | "dirty";
+export const ROOM_STATUS_NAMES: Record<RoomStatus, string> = { ready: "Prête", occupied: "Occupée", dirty: "À nettoyer" };
+
+/** Chambre vue par l'équipe ; son état d'entretien ne regarde pas les clients. */
+export interface ManagedRoom extends Room {
+  status: RoomStatus;
+}
+
+/** Affichées au client une fois arrivé. */
+export interface StayInfo {
+  wifiName: string;
+  wifiPassword: string;
+  houseRules: string;
+}
+
+/** Un séjour vu depuis la réception. */
+export interface Visit extends Omit<Stay, "note"> {
+  roomName: string;
+  roomStatus: RoomStatus;
+  /** Heure annoncée par le client, en minutes depuis minuit. */
+  arrivalMin: number | null;
+  /** Reçu par Mobile Money, remboursements déduits. */
+  paidAmount: number;
+  depositAmount: number;
+  balanceReceived: number;
+  depositReceived: number;
+  checkedInAt: number | null;
+  checkedOutAt: number | null;
+}
+
+export interface Alert {
+  kind: "late_departure" | "room_not_ready";
+  visit: Visit;
+}
+
+export interface Desk {
+  today: string;
+  visits: Visit[];
+  alerts: Alert[];
+}
+
 export interface Stay {
   id: string;
   roomId: string;
@@ -99,7 +140,7 @@ export interface Calendar {
   from: string;
   days: number;
   schedule: Schedule;
-  rooms: Room[];
+  rooms: ManagedRoom[];
   stays: Stay[];
 }
 
@@ -124,12 +165,20 @@ export interface Booking {
   advanceAmount: number;
   depositAmount: number;
   /** late : paiement déclaré ou reçu, mais la chambre a été reprise après l'expiration du blocage. */
-  state: "awaiting_payment" | "verifying" | "confirmed" | "expired" | "late" | "cancelled";
+  state: "awaiting_payment" | "verifying" | "confirmed" | "arrived" | "left" | "expired" | "late" | "cancelled";
   /** Durée restante plutôt qu'une heure : l'horloge du téléphone peut être fausse. */
   expiresInMs: number;
   /** La dernière référence déclarée n'a pas été retrouvée par l'établissement. */
   rejectedReference: string | null;
   reference: string | null;
+  /** Contenu du QR, signé et de courte durée. null si le séjour n'est pas confirmé ou si le client est parti. */
+  pass: string | null;
+  arrivalMin: number | null;
+  /** Heure à partir de laquelle la chambre est disponible. */
+  checkInMin: number;
+  checkOutMin: number;
+  /** null tant que la réception n'a pas enregistré l'arrivée. */
+  info: StayInfo | null;
   channels: { operator: Operator; code: string; merchantName: string }[];
 }
 

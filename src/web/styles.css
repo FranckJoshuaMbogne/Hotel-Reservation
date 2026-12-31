@@ -240,3 +240,56 @@ summary { min-height: 44px; display: list-item; align-content: center; cursor: p
 .times { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 8px; }
 .times button { padding: 0; font-variant-numeric: tabular-nums; }
 .stay.nap { min-height: 32px; margin-top: 0; padding: 0; text-align: center; font-variant-numeric: tabular-nums; }
+
+textarea { width: 100%; padding: 10px 12px; border: 1px solid #8ea19f; border-radius: var(--radius); background: var(--surface); color: inherit; font: inherit; resize: vertical; }
+.scan { flex: none; margin-left: auto; border-color: rgb(255 255 255 / 0.45); background: none; color: #fff; }
+.camera { width: 100%; aspect-ratio: 1; border-radius: var(--radius); background: #000; object-fit: cover; }
+.visit { display: grid; gap: 14px; }
+.guest-name { font-size: 1.35rem; overflow-wrap: anywhere; }
+.success { padding: 10px 12px; border-radius: var(--radius); background: #dcefdf; color: #14431f; }
+.notice { display: grid; gap: 10px; padding: 10px 12px; border-radius: var(--radius); background: var(--amber); }
+.alert { min-height: 52px; padding: 10px 14px; border: 0; border-left: 5px solid var(--danger); background: #fbe6e2; color: #7d1d13; text-align: left; }
+.pass { display: grid; gap: 12px; padding: 16px; border: 2px solid var(--brand); border-radius: 14px; background: #fff; text-align: center; }
+.pass > div { display: grid; }
+.pass strong { font-size: 1.25rem; overflow-wrap: anywhere; }
+.pass p { color: var(--muted); font-size: 0.9rem; }
+.qr { width: min(100%, 300px); margin: 0 auto; }
+.rules { white-space: pre-line; overflow-wrap: anywhere; }
+
+.home > header, .hero, .home > main { padding-inline: max(20px, calc((100% - 1080px) / 2)); }
+.home > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: calc(12px + env(safe-area-inset-top)) 12px; background: var(--brand); color: #fff; }
+.home > header strong { display: flex; align-items: center; gap: 10px; }
+.home > header img { border-radius: 6px; outline: 1px solid rgb(255 255 255 / 0.35); }
+.home > header a { padding: 12px 0; white-space: nowrap; }
+.hero { display: grid; gap: 36px; margin: 0; padding-block: 36px 44px; background: var(--brand); color: #fff; }
+.hero > div:first-child { display: grid; gap: 18px; align-content: center; justify-items: start; }
+.hero h1 { font-size: clamp(2.3rem, 9vw, 4rem); line-height: 1.02; letter-spacing: -0.035em; }
+.hero p { max-width: 34em; font-size: 1.1rem; }
+.hero .terms { font-size: 0.95rem; opacity: 0.85; }
+.cta { min-height: 54px; padding: 0 26px; border-color: #f0a84b; background: #f0a84b; color: #12292b; }
+.rack { display: grid; gap: 14px; align-content: center; }
+.rack > p { font-size: 1.25rem; font-weight: 700; }
+.rack > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.rack button { display: grid; align-content: space-between; min-height: 104px; padding: 12px; border: 0; text-align: left; }
+.rack b { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+.rack span { font-size: 0.85rem; }
+.rack .occupied { background: #2c5a5e; color: #fff; }
+.rack .dirty { background: var(--amber); }
+.rack small { color: inherit; opacity: 0.85; }
+.home > main { max-width: none; gap: 48px; padding-block: 44px 40px; }
+.home main section { gap: 22px; margin: 0; }
+.home h2 { font-size: 1.6rem; line-height: 1.2; letter-spacing: -0.02em; }
+.home h3 { margin: 0; font-size: 1.1rem; }
+.home .steps li { gap: 4px; align-content: start; }
+.home dl { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.home dt { padding-top: 14px; border-top: 1px solid var(--line); font-weight: 700; }
+.home dd { padding: 4px 0 14px; font-weight: 400; text-align: left; }
+.home .last { justify-items: start; }
+.home .last .button { padding: 0 26px; }
+@media (min-width: 760px) {
+  .hero { grid-template-columns: 1.1fr 1fr; gap: 64px; padding-block: 72px 80px; }
+  .home > main { gap: 72px; padding-block: 72px 56px; }
+  .home .steps { grid-template-columns: 1fr 1fr; gap: 32px 48px; }
+  .home dl { grid-template-columns: 220px minmax(0, 1fr); }
+  .home dd { padding: 14px 0; border-top: 1px solid var(--line); }
+}

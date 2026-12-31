@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
-import { BrowserRouter, Navigate, NavLink, Route, Routes } from "react-router";
-import type { Me, PaymentsToHandle } from "../shared/api";
+import { BrowserRouter, Navigate, Link, NavLink, Route, Routes } from "react-router";
+import type { Desk, Me, PaymentsToHandle } from "../shared/api";
 import { api, ApiError } from "./api";
 import { Logo, useBranding } from "./components/Brand";
 import { PropertyForm } from "./components/PropertyForm";
 import { ErrorText } from "./components/ui";
-import { useLive } from "./hooks";
+import { useAttention, useLive } from "./hooks";
 import { AuthPage } from "./pages/AuthPage";
 import { CalendarPage } from "./pages/CalendarPage";
+import { HomePage } from "./pages/HomePage";
 import { PaymentsPage } from "./pages/PaymentsPage";
 import { RoomsPage } from "./pages/RoomsPage";
+import { PassPage, ScanPage } from "./pages/ScanPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { TodayPage } from "./pages/TodayPage";
 import { type Session, SessionContext } from "./session";
@@ -51,9 +53,11 @@ export default function App() {
     return (
       <BrowserRouter>
         <Routes>
+          <Route path="/" element={<HomePage />} />
           <Route path="/connexion" element={<AuthPage key="login" mode="login" onSignedIn={reload} />} />
           <Route path="/inscription" element={<AuthPage key="signup" mode="signup" onSignedIn={reload} />} />
-          <Route path="*" element={<Navigate to="/inscription" replace />} />
+          <Route path="/passe/:pass" element={<AuthPage key="pass" mode="login" forPass onSignedIn={reload} />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>
     );
@@ -84,10 +88,13 @@ function SignedIn({ onSignedOut, ...session }: Pick<Session, "me" | "property" |
 }) {
   const { me, property, selectProperty } = session;
   const payments = useLive<PaymentsToHandle>(`/properties/${property.id}/payments`, 20_000);
+  const desk = useLive<Desk>(`/properties/${property.id}/desk`, 20_000);
   useBranding(property);
   const waiting = (payments.data?.toReview.length ?? 0) + (payments.data?.toRefund.length ?? 0);
+  const alerts = desk.data?.alerts.length ?? 0;
+  useAttention(property.name, payments.data && desk.data && waiting + alerts);
   return (
-    <SessionContext value={{ ...session, payments, canManage: me.role !== "receptionist" }}>
+    <SessionContext value={{ ...session, payments, desk, canManage: me.role !== "receptionist" }}>
       <BrowserRouter>
         <header className="top">
           <Logo branding={property} />
@@ -96,9 +103,12 @@ function SignedIn({ onSignedOut, ...session }: Pick<Session, "me" | "property" |
               {me.properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           ) : <strong>{property.name}</strong>}
+          <Link className="button scan" to="/scanner">Scanner</Link>
         </header>
         <nav className="tabs" aria-label="Navigation principale">
-          <NavLink to="/" end>Ce soir</NavLink>
+          <NavLink to="/" end>
+            <span>Ce soir{alerts > 0 && <b aria-label={`${alerts} à régler`}>{alerts}</b>}</span>
+          </NavLink>
           <NavLink to="/calendrier">Calendrier</NavLink>
           <NavLink to="/paiements">
             <span>Paiements{waiting > 0 && <b aria-label={`${waiting} à traiter`}>{waiting}</b>}</span>
@@ -108,6 +118,8 @@ function SignedIn({ onSignedOut, ...session }: Pick<Session, "me" | "property" |
         </nav>
         <Routes>
           <Route path="/" element={<TodayPage />} />
+          <Route path="/scanner" element={<ScanPage />} />
+          <Route path="/passe/:pass" element={<PassPage />} />
           <Route path="/calendrier" element={<CalendarPage />} />
           <Route path="/paiements" element={<PaymentsPage />} />
           <Route path="/chambres" element={<RoomsPage />} />

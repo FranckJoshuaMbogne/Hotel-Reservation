@@ -6,6 +6,7 @@ import { api } from "../api";
 import { describeStay, duration, money, period, plural } from "../format";
 import { useAction } from "../hooks";
 import { useSession } from "../session";
+import { VisitSheet } from "./VisitSheet";
 import { Choice, ErrorText, Field, Select, Sheet } from "./ui";
 
 export type StayTarget = { room: Room; date: string } | { room: Room; stay: Stay };
@@ -20,6 +21,10 @@ interface Props {
   onSaved: () => Promise<void>;
 }
 
+interface SheetProps extends Props {
+  onReceive: (stayId: string) => void;
+}
+
 const UNITS = [["night", "Nuit"], ["nap", "Sieste"]] as const;
 
 /** Heures de début proposées, toutes les 30 minutes dans la plage des siestes. */
@@ -29,8 +34,20 @@ function napStarts({ napOpenMin, napCloseMin, napMinutes }: Schedule): number[] 
   return starts;
 }
 
+/** Le client est attendu aujourd'hui ou déjà là : la réception peut l'enregistrer. */
+export const canReceive = (stay: Stay, today: string) =>
+  stay.kind !== "blocked" &&
+  (stay.status === "checked_in" || (stay.status === "confirmed" && stay.checkIn <= today && stay.checkOut > today));
+
 /** Une nouvelle occupation : nuits, ou sieste si la chambre en propose. */
 export function StaySheet(props: Props) {
+  /** Séjour à accueillir, après une vente au comptoir ou à la demande. */
+  const [receiving, setReceiving] = useState<string>();
+  if (receiving) return <VisitSheet stayId={receiving} onClose={props.onClose} onChanged={props.onSaved} />;
+  return <EditSheet {...props} onReceive={setReceiving} />;
+}
+
+function EditSheet(props: SheetProps) {
   const [unit, setUnit] = useState<"night" | "nap">("night");
   const { room } = props.target;
   if ("stay" in props.target || room.napPrice === 0) return <NightSheet {...props} />;
@@ -38,7 +55,7 @@ export function StaySheet(props: Props) {
   return unit === "nap" ? <NapSheet {...props} day={props.target.date} picker={picker} /> : <NightSheet {...props} picker={picker} />;
 }
 
-function NapSheet({ target: { room }, day: firstDay, today, schedule, picker, onClose, onSaved }: Props & {
+function NapSheet({ target: { room }, day: firstDay, today, schedule, picker, onClose, onSaved, onReceive }: SheetProps & {
   day: string; picker: ReactNode;
 }) {
   const { property } = useSession();
@@ -55,11 +72,12 @@ function NapSheet({ target: { room }, day: firstDay, today, schedule, picker, on
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     void run(async () => {
-      await api(`/properties/${property.id}/naps`, "POST", {
+      const stay = await api<Stay>(`/properties/${property.id}/naps`, "POST", {
         id, roomId: room.id, day, startMin: fromTime(start), guestName: form.get("name"), guestPhone: form.get("phone"),
       });
       await onSaved();
-      onClose();
+      if (canReceive(stay, today)) onReceive(stay.id);
+      else onClose();
     });
   };
   return (
@@ -82,7 +100,7 @@ function NapSheet({ target: { room }, day: firstDay, today, schedule, picker, on
 }
 
 /** Saisie ou modification d'un séjour. Les valeurs par défaut permettent d'enregistrer en un seul appui. */
-function NightSheet({ target, today, picker, onClose, onSaved }: Props & { picker?: ReactNode }) {
+function NightSheet({ target, today, picker, onClose, onSaved, onReceive }: SheetProps & { picker?: ReactNode }) {
   const { property } = useSession();
   const { room } = target;
   const stay = "stay" in target ? target.stay : undefined;
@@ -111,9 +129,15 @@ function NightSheet({ target, today, picker, onClose, onSaved }: Props & { picke
       guestPhone: kind === "direct" ? guestPhone : "",
     };
     void run(async () => {
-      if (stay) await api(`${base}/${stay.id}`, "PATCH", fields);
-      else await api(base, "POST", { id, roomId: room.id, kind, ...fields });
-      await finish();
+      if (stay) {
+        await api(`${base}/${stay.id}`, "PATCH", fields);
+        return finish();
+      }
+      const created = await api<Stay>(base, "POST", { id, roomId: room.id, kind, ...fields });
+      if (!canReceive(created, today)) return finish();
+      // Le client est au comptoir : on enchaîne sur son arrivée.
+      await onSaved();
+      onReceive(created.id);
     });
   };
 
@@ -124,6 +148,10 @@ function NightSheet({ target, today, picker, onClose, onSaved }: Props & { picke
   };
 
   const title = `Chambre ${room.name}`;
+  const receive = stay && canReceive(stay, today) && (
+    <button type="button" className="primary" onClick={() => onReceive(stay.id)}>
+      {stay.status === "checked_in" ? "Départ du client" : "Arrivée du client"}</button>
+  );
 
   if (stay && (stay.unit === "nap" || stay.kind === "online" || stay.status === "checked_out")) {
     return (
@@ -132,6 +160,7 @@ function NightSheet({ target, today, picker, onClose, onSaved }: Props & { picke
         <p>{stay.unit === "nap" ? "Sieste" : "Séjour"} {period(stay)}, {money(stay.totalAmount, property.currency)}</p>
         {stay.status === "hold" && <p className="muted">Le client est en train de payer. La chambre se libère seule s'il abandonne.</p>}
         {stay.status === "verifying" && <Link className="button primary" to="/paiements">Vérifier le paiement</Link>}
+        {receive}
         {stay.guestPhone && <p><a href={`tel:${stay.guestPhone}`}>{stay.guestPhone}</a></p>}
         {stay.kind !== "online" && stay.status !== "checked_out" && <CancelStay stay={stay} onDone={finish} />}
       </Sheet>
@@ -140,6 +169,7 @@ function NightSheet({ target, today, picker, onClose, onSaved }: Props & { picke
 
   return (
     <Sheet title={title} onClose={onClose}>
+      {receive}
       <form onSubmit={submit}>
         {picker}
         {!stay && <Choice legend="Motif" name="kind" options={KINDS} value={kind} onChange={setKind} />}
@@ -169,7 +199,7 @@ function NightSheet({ target, today, picker, onClose, onSaved }: Props & { picke
             onChange={(e) => setNote(e.target.value)} />
         )}
         <ErrorText>{error}</ErrorText>
-        <button className="primary" disabled={pending || nights < 1}>
+        <button className={receive ? undefined : "primary"} disabled={pending || nights < 1}>
           {pending ? "Enregistrement…" : stay ? "Enregistrer les changements" : kind === "blocked" ? "Bloquer la chambre" : "Occuper la chambre"}
         </button>
         {stay && <CancelStay stay={stay} onDone={finish} />}

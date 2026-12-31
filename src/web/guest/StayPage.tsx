@@ -1,10 +1,12 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { Link } from "react-router";
-import { type Booking, OPERATOR_NAMES, type Operator } from "../../shared/api";
+import { type Booking, type StayInfo, OPERATOR_NAMES, type Operator } from "../../shared/api";
 import { api } from "../api";
+import { toTime, fromTime } from "../../shared/dates";
 import { Logo, useBranding } from "../components/Brand";
+import { QrCode } from "../components/QrCode";
 import { Choice, CopyButton, ErrorText, Field } from "../components/ui";
-import { money, period, whatsappLink } from "../format";
+import { money, period, shortDate, whatsappLink } from "../format";
 import { useAction, useLive } from "../hooks";
 
 export function StayPage({ token }: { token: string }) {
@@ -15,6 +17,7 @@ export function StayPage({ token }: { token: string }) {
   }
   const { property } = booking;
   const price = (value: number) => money(value, property.currency);
+  const before = booking.state !== "arrived" && booking.state !== "left";
   return (
     <>
       <header className="top guest-top">
@@ -32,8 +35,8 @@ export function StayPage({ token }: { token: string }) {
           <dl>
             <dt>Total</dt><dd>{price(booking.totalAmount)}</dd>
             <dt>Acompte</dt><dd>{price(booking.advanceAmount)}</dd>
-            {booking.totalAmount > booking.advanceAmount && <><dt>À payer à l'arrivée</dt><dd>{price(booking.totalAmount - booking.advanceAmount)}</dd></>}
-            {booking.depositAmount > 0 && <><dt>Caution à l'arrivée</dt><dd>{price(booking.depositAmount)}</dd></>}
+            {before && booking.totalAmount > booking.advanceAmount && <><dt>À payer à l'arrivée</dt><dd>{price(booking.totalAmount - booking.advanceAmount)}</dd></>}
+            {before && booking.depositAmount > 0 && <><dt>Caution à l'arrivée</dt><dd>{price(booking.depositAmount)}</dd></>}
           </dl>
         </section>
       </main>
@@ -66,8 +69,29 @@ function Status({ booking, token, reload }: { booking: Booking; token: string; r
       return (
         <>
           <h1>Réservation confirmée</h1>
-          <p>Merci {booking.guestName}. {property.name} vous attend. Gardez cette page, elle sert de preuve.</p>
+          <Pass booking={booking} />
+          {booking.startMin === null && <ArrivalTime booking={booking} token={token} reload={reload} />}
           {contact(`Bonjour, au sujet de ma réservation de la chambre ${booking.roomName}, au nom de ${booking.guestName}.`)}
+        </>
+      );
+    case "arrived":
+      return (
+        <>
+          <h1>Bienvenue {booking.guestName}</h1>
+          <p>{booking.endMin === null
+            ? `Départ le ${shortDate(booking.checkOut)}, avant ${toTime(booking.checkOutMin)}.`
+            : `Votre sieste se termine à ${toTime(booking.endMin)}.`}</p>
+          {booking.info && <Info info={booking.info} />}
+          {contact(`Bonjour, je suis dans la chambre ${booking.roomName}, au nom de ${booking.guestName}.`)}
+          <details><summary>Afficher mon pass</summary><Pass booking={booking} /></details>
+        </>
+      );
+    case "left":
+      return (
+        <>
+          <h1>Merci de votre visite</h1>
+          <p>Votre départ est enregistré. À bientôt chez {property.name}.</p>
+          <Link className="button primary" to={`/r/${property.slug}`}>Réserver à nouveau</Link>
         </>
       );
     case "late":
@@ -102,6 +126,60 @@ function Status({ booking, token, reload }: { booking: Booking; token: string; r
         </>
       );
   }
+}
+
+/** Carte d'embarquement. Le QR est renouvelé par la page, donc une capture d'écran cesse vite de fonctionner. */
+function Pass({ booking }: { booking: Booking }) {
+  if (!booking.pass) return null;
+  return (
+    <div className="pass">
+      <QrCode value={`${location.origin}/passe/${booking.pass}`} label="QR à montrer à la réception" />
+      <div>
+        <strong>{booking.guestName}</strong>
+        <span>Chambre {booking.roomName}, {period(booking)}</span>
+      </div>
+      <p>Montrez cette page à la réception. Le QR change toutes les 5 minutes : une capture d'écran ne suffit pas.</p>
+    </div>
+  );
+}
+
+function ArrivalTime({ booking, token, reload }: { booking: Booking; token: string; reload: () => Promise<void> }) {
+  const [saved, setSaved] = useState(false);
+  const { pending, error, run } = useAction();
+  return (
+    <form onSubmit={(event) => {
+      event.preventDefault();
+      const time = String(new FormData(event.currentTarget).get("time"));
+      setSaved(false);
+      void run(async () => {
+        await api(`/public/bookings/${token}/arrival-time`, "POST", { arrivalMin: fromTime(time) });
+        await reload();
+        setSaved(true);
+      });
+    }}>
+      <div className="row">
+        <Field label="Vers quelle heure arrivez-vous ?" name="time" type="time" required
+          defaultValue={toTime(booking.arrivalMin ?? booking.checkInMin)} />
+        <button disabled={pending}>{pending ? "Envoi…" : "Prévenir"}</button>
+      </div>
+      <p role="status" className="muted">{saved ? "Heure transmise à la réception." : `Chambre disponible dès ${toTime(booking.checkInMin)}.`}</p>
+      <ErrorText>{error}</ErrorText>
+    </form>
+  );
+}
+
+function Info({ info }: { info: StayInfo }) {
+  return (
+    <>
+      {info.wifiName && (
+        <div className="card">
+          <p>Wi-Fi <strong>{info.wifiName}</strong></p>
+          {info.wifiPassword && <><p className="code">{info.wifiPassword}</p><CopyButton value={info.wifiPassword} label="Copier le code" /></>}
+        </div>
+      )}
+      {info.houseRules && <section><h2>À savoir</h2><p className="rules">{info.houseRules}</p></section>}
+    </>
+  );
 }
 
 function Pay({ booking, token, reload }: { booking: Booking; token: string; reload: () => Promise<void> }) {
