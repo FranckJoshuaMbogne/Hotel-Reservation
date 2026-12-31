@@ -12,7 +12,7 @@ import { readPass } from "./passes";
 import { createNap, readSchedule, saveSchedule } from "./naps";
 import { cancelStay, createStay, listStays, updateStay } from "./stays";
 
-const ROOM_COLUMNS = `id, name, category, capacity, price_per_night AS pricePerNight, deposit_amount AS depositAmount, nap_price AS napPrice,
+const ROOM_COLUMNS = `id, name, category, capacity, price_per_night AS pricePerNight, deposit_amount AS depositAmount, nap_price AS napPrice, photo_path AS photoPath,
   housekeeping_status AS status`;
 
 const slugify = (name: string) =>

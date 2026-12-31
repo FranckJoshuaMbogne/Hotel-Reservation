@@ -54,7 +54,7 @@ export async function listNapRooms(db: D1Database, place: Place, day: string): P
     db
       .prepare(
         `SELECT id, name, category, capacity, price_per_night AS pricePerNight, deposit_amount AS depositAmount,
-           nap_price AS napPrice FROM rooms WHERE property_id = ? AND active = 1 AND nap_price > 0
+           nap_price AS napPrice, photo_path AS photoPath FROM rooms WHERE property_id = ? AND active = 1 AND nap_price > 0
          ORDER BY nap_price, name`,
       )
       .bind(place.id)

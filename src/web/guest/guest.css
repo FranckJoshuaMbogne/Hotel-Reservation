@@ -75,6 +75,8 @@
 @keyframes spin { 50% { transform: scaleX(0.12); } }
 @keyframes breeze { from { opacity: 0; transform: translateY(-4px); } 50% { opacity: 1; } to { opacity: 0; transform: translateY(6px); } }
 
+.photo { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; background: var(--brand-soft); }
+
 .promises { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; margin-top: 12px; padding-top: 20px; border-top: 1px solid var(--line); }
 .promises li { display: flex; gap: 12px; align-items: center; }
 .promises .lucide { width: 26px; height: 26px; color: var(--brand); }

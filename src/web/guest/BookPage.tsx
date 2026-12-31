@@ -102,7 +102,7 @@ function useAvailability<T>(path: string) {
 function groupRooms<T extends Room>(rooms: T[]): T[][] {
   const groups = new Map<string, T[]>();
   for (const room of rooms) {
-    const key = JSON.stringify([room.category.trim().toLowerCase(), room.capacity, room.pricePerNight, room.napPrice, room.depositAmount]);
+    const key = JSON.stringify([room.category.trim().toLowerCase(), room.capacity, room.pricePerNight, room.napPrice, room.depositAmount, room.photoPath]);
     groups.set(key, [...(groups.get(key) ?? []), room]);
   }
   return [...groups.values()];
@@ -114,6 +114,11 @@ const titleOf = (rooms: Room[]) => {
   const name = /chambre|studio|suite|appartement/i.test(category) ? category : `Chambre ${category.toLowerCase()}`;
   return name[0]!.toUpperCase() + name.slice(1);
 };
+
+/** La vraie photo si l'établissement en a une, sinon un dessin. */
+const Picture = ({ rooms }: { rooms: Room[] }) => rooms[0]!.photoPath
+  ? <img className="photo" src={rooms[0]!.photoPath} alt={`Photo : ${titleOf(rooms)}`} width={496} height={372} />
+  : <RoomArt room={rooms[0]!} />;
 
 function Features({ room }: { room: Room }) {
   const { fan, air } = comfort(room.category);
@@ -180,7 +185,7 @@ function Nights({ property }: { property: PublicProperty }) {
           const room = rooms[0]!;
           return (
             <article key={room.id} className="offer" style={{ "--i": i } as CSSProperties}>
-              <RoomArt room={room} />
+              <Picture rooms={rooms} />
               <div>
                 <h3>{titleOf(rooms)}</h3>
                 <Features room={room} />
@@ -238,7 +243,7 @@ function Naps({ property }: { property: PublicProperty }) {
           const starts = [...new Set(rooms.flatMap((r) => r.starts))].sort((a, b) => a - b);
           return (
             <article key={room.id} className="offer" style={{ "--i": i } as CSSProperties}>
-              <RoomArt room={room} />
+              <Picture rooms={rooms} />
               <div>
                 <h3>{titleOf(rooms)}</h3>
                 <Features room={room} />
