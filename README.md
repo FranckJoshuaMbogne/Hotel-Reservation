@@ -7,6 +7,7 @@ Réservation de chambres pour hôtels, motels et meublés, pensée d'abord pour 
 - **Sprint 1 :** comptes, établissements, chambres et calendrier anti-surbooking.
 - **Sprint 2 :** page de réservation par établissement (`/r/nom`), blocage de 15 minutes, code USSD marchand,
   saisie de la référence, puis confirmation ou rejet par le gérant.
+- **Sprint 3 :** sieste de quelques heures, au comptoir et en ligne, avec des horaires réglables.
 
 Il manque encore le pass QR, les alertes par e-mail, la réinitialisation du mot de passe et l'invitation de collègues.
 
@@ -30,6 +31,9 @@ Les types et validations communs sont dans `src/shared`.
 - **Surbooking.** Chaque nuit occupée est une ligne de `room_nights`, dont la clé primaire est
   `(room_id, night)`. Un séjour et ses nuits s'écrivent dans une même transaction : si une nuit est déjà prise,
   rien n'est enregistré. Tout nouveau parcours de réservation doit passer par cette table.
+- **Sieste.** `room_naps` tient les créneaux de la journée. Deux déclencheurs (`room_naps_guard` et
+  `room_nights_guard`) refusent tout chevauchement entre une sieste et une nuit, selon les heures d'arrivée et de
+  départ de l'établissement.
 - **Dates.** Un séjour occupe les nuits de l'arrivée incluse au départ exclu, à l'heure de l'établissement.
 - **Paiement.** Il n'y a pas d'agrégateur : l'application ne sait jamais seule si l'argent est arrivé. Le client
   compose le code marchand, saisit sa référence, et le gérant confirme. Une référence ne sert qu'une fois par
@@ -43,7 +47,7 @@ Les types et validations communs sont dans `src/shared`.
 
 1. `npx wrangler login`
 2. La base D1 existe déjà ; son identifiant est dans `wrangler.jsonc`.
-3. `npm run db:migrate:remote`
+3. `npm run db:migrate:remote`, avant de fusionner une version qui contient une nouvelle migration.
 4. `npm run deploy`
 5. Le secret `PASSWORD_PEPPER` se crée une seule fois, avec le Worker. Ne le remplacez pas ensuite et ne supprimez pas le
    Worker : plus aucun mot de passe existant ne fonctionnerait.

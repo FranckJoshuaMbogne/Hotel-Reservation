@@ -31,7 +31,8 @@ export function RoomsPage() {
           <li key={room.id}>
             <div>
               <strong>{room.name}</strong>
-              <span>{[room.category, plural(room.capacity, "personne"), money(room.pricePerNight, property.currency)]
+              <span>{[room.category, plural(room.capacity, "personne"), money(room.pricePerNight, property.currency),
+                room.napPrice > 0 && `sieste ${money(room.napPrice, property.currency)}`]
                 .filter(Boolean).join(", ")}</span>
             </div>
             {canManage && <button type="button" aria-label={`Modifier la chambre ${room.name}`}
@@ -66,6 +67,7 @@ function RoomSheet({ room, onClose, onSaved }: { room?: Room; onClose: () => voi
       capacity: Number(form.get("capacity")),
       pricePerNight: Number(form.get("price")),
       depositAmount: Number(form.get("deposit")),
+      napPrice: Number(form.get("nap")),
     };
     save(() => room ? api(`${base}/${room.id}`, "PATCH", { name, ...fields }) : api(base, "POST", { names, ...fields }));
   };
@@ -90,8 +92,13 @@ function RoomSheet({ room, onClose, onSaved }: { room?: Room; onClose: () => voi
           <Field label="Personnes" name="capacity" type="number" inputMode="numeric" min={1} max={30} required
             defaultValue={room?.capacity ?? 2} />
         </div>
-        <Field label="Caution (FCFA)" name="deposit" type="number" inputMode="numeric" min={0} step={1} required
-          defaultValue={room?.depositAmount ?? 0} hint="Laissez 0 si vous n'en demandez pas." />
+        <div className="row">
+          <Field label="Sieste (FCFA)" name="nap" type="number" inputMode="numeric" min={0} step={1} required
+            defaultValue={room?.napPrice ?? 0} />
+          <Field label="Caution (FCFA)" name="deposit" type="number" inputMode="numeric" min={0} step={1} required
+            defaultValue={room?.depositAmount ?? 0} />
+        </div>
+        <p className="muted">Laissez 0 si vous ne proposez pas de sieste ou ne demandez pas de caution.</p>
         <ErrorText>{error}</ErrorText>
         <button className="primary" disabled={pending}>
           {pending ? "Enregistrement…" : room ? "Enregistrer" : count > 1 ? `Ajouter ${count} chambres` : "Ajouter la chambre"}

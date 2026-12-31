@@ -4,7 +4,7 @@ import { type Booking, OPERATOR_NAMES, type Operator } from "../../shared/api";
 import { api } from "../api";
 import { Logo, useBranding } from "../components/Brand";
 import { Choice, CopyButton, ErrorText, Field } from "../components/ui";
-import { money, shortDate, whatsappLink } from "../format";
+import { money, period, whatsappLink } from "../format";
 import { useAction, useLive } from "../hooks";
 
 export function StayPage({ token }: { token: string }) {
@@ -21,7 +21,7 @@ export function StayPage({ token }: { token: string }) {
         <Logo branding={property} />
         <div>
           <strong>{property.name}</strong>
-          <span>Chambre {booking.roomName}, du {shortDate(booking.checkIn)} au {shortDate(booking.checkOut)}</span>
+          <span>Chambre {booking.roomName}, {period(booking)}</span>
         </div>
       </header>
       <main className="guest">
@@ -59,7 +59,7 @@ function Status({ booking, token, reload }: { booking: Booking; token: string; r
           <p>Votre chambre est gardée. {property.name} vérifie la référence <strong>{booking.reference}</strong>.
             Cette page se met à jour toute seule, et vous pouvez la rouvrir plus tard.</p>
           <p className="muted">Pour aller plus vite, prévenez la réception :</p>
-          {contact(`Bonjour, je viens de payer l'acompte de la chambre ${booking.roomName}, du ${shortDate(booking.checkIn)} au ${shortDate(booking.checkOut)}. Référence : ${booking.reference}. Nom : ${booking.guestName}.`)}
+          {contact(`Bonjour, je viens de payer l'acompte de la chambre ${booking.roomName}, ${period(booking)}. Référence : ${booking.reference}. Nom : ${booking.guestName}.`)}
         </>
       );
     case "confirmed":

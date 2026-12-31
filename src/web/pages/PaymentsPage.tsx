@@ -2,7 +2,7 @@ import { type ReactNode, useState } from "react";
 import { OPERATOR_NAMES, type PaymentToHandle } from "../../shared/api";
 import { api } from "../api";
 import { ErrorText, Field } from "../components/ui";
-import { money, shortDate } from "../format";
+import { money, period } from "../format";
 import { useAction } from "../hooks";
 import { useSession } from "../session";
 
@@ -29,7 +29,7 @@ function Summary({ payment, children }: { payment: PaymentToHandle; children: Re
       <p className="reference"><small>{OPERATOR_NAMES[payment.operator]}</small><strong>{payment.reference}</strong></p>
       <p>
         {payment.guestName}, chambre {payment.roomName}<br />
-        Du {shortDate(payment.checkIn)} au {shortDate(payment.checkOut)}<br />
+        {payment.startMin === null ? "Nuits" : "Sieste"} {period(payment)}<br />
         <a href={`tel:${payment.guestPhone}`}>{payment.guestPhone}</a>
       </p>
       {children}

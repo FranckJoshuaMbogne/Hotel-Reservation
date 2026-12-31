@@ -1,4 +1,5 @@
 import type { Stay } from "../shared/api";
+import { toTime } from "../shared/dates";
 
 const utc = (options: Intl.DateTimeFormatOptions) => {
   const format = new Intl.DateTimeFormat("fr-FR", { ...options, timeZone: "UTC" });
@@ -26,4 +27,18 @@ export function describeStay(stay: Stay): { tone: "guest" | "blocked" | "pending
 export function whatsappLink(phone: string, message: string): string {
   const digits = phone.replace(/\D/g, "").replace(/^00/, "");
   return `https://wa.me/${digits.length === 9 ? `237${digits}` : digits}?text=${encodeURIComponent(message)}`;
+}
+
+/** « du 2 janv. au 4 janv. » pour des nuits, « le 2 janv. de 10:00 à 12:00 » pour une sieste. */
+export function period(stay: { checkIn: string; checkOut: string; startMin: number | null; endMin: number | null }) {
+  return stay.startMin !== null && stay.endMin !== null
+    ? `le ${shortDate(stay.checkIn)} de ${toTime(stay.startMin)} à ${toTime(stay.endMin)}`
+    : `du ${shortDate(stay.checkIn)} au ${shortDate(stay.checkOut)}`;
+}
+
+/** 120 donne « 2 h », 150 donne « 2 h 30 ». */
+export function duration(minutes: number) {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return hours ? `${hours} h${rest ? ` ${String(rest).padStart(2, "0")}` : ""}` : `${rest} min`;
 }

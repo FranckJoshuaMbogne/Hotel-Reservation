@@ -35,6 +35,7 @@ const roomFields = {
   capacity: z.number().int().min(1).max(30),
   pricePerNight: amount,
   depositAmount: amount,
+  napPrice: amount.default(0),
 };
 const roomName = required(40, "Indiquez le nom ou le numéro de la chambre.");
 
@@ -48,6 +49,27 @@ export const createRoomsSchema = z.object({
 });
 
 export const updateRoomSchema = z.object({ name: roomName, ...roomFields });
+
+const minute = z.number().int().min(0).max(1440);
+export const scheduleSchema = z
+  .object({
+    checkInMin: minute.max(1439),
+    checkOutMin: minute.max(1439),
+    napOpenMin: minute.max(1439),
+    napCloseMin: minute,
+    napMinutes: z.number().int().min(30, "Une sieste dure de 30 minutes à 12 heures.").max(720, "Une sieste dure de 30 minutes à 12 heures."),
+  })
+  .refine((v) => v.checkOutMin <= v.checkInMin, "L'heure de départ doit précéder l'heure d'arrivée.")
+  .refine((v) => v.napOpenMin + v.napMinutes <= v.napCloseMin, "La plage des siestes est plus courte qu'une sieste.");
+
+export const napStaySchema = z.object({
+  id: z.uuid(),
+  roomId: z.string().min(1).max(64),
+  day: date,
+  startMin: minute,
+  guestName: text(100).default(""),
+  guestPhone: text(30).default(""),
+});
 
 const validRange = (v: { checkIn: string; checkOut: string }) => {
   const nights = nightsBetween(v.checkIn, v.checkOut);
@@ -106,6 +128,15 @@ export const holdSchema = z
     (v) => nightsBetween(v.checkIn, v.checkOut) >= 1 && nightsBetween(v.checkIn, v.checkOut) <= MAX_ONLINE_NIGHTS,
     { message: `Le séjour doit durer de 1 à ${MAX_ONLINE_NIGHTS} nuits.`, path: ["checkOut"] },
   );
+
+export const napHoldSchema = z.object({
+  id: z.uuid(),
+  roomId: z.string().min(1).max(64),
+  day: date,
+  startMin: minute,
+  guestName: required(100, "Indiquez votre nom."),
+  guestPhone: phone,
+});
 
 export const declarePaymentSchema = z.object({
   operator: z.enum(OPERATORS),

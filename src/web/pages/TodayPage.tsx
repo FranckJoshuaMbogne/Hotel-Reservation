@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import type { Room, Stay } from "../../shared/api";
+import { toTime } from "../../shared/dates";
 import { type StayTarget, StaySheet } from "../components/StaySheet";
 import { ErrorText } from "../components/ui";
 import { describeStay, longDate, money, plural, shortDate } from "../format";
@@ -13,7 +14,10 @@ export function TodayPage() {
   const [target, setTarget] = useState<StayTarget>();
   if (!data) return <main><ErrorText>{error}</ErrorText>{!error && <p className="muted">Chargement…</p>}</main>;
 
-  const byRoom = new Map(data.stays.map((stay) => [stay.roomId, stay]));
+  const byRoom = new Map(data.stays.filter((s) => s.unit === "night").map((stay) => [stay.roomId, stay]));
+  const naps = data.stays
+    .filter((stay) => stay.unit === "nap")
+    .sort((a, b) => (a.startMin ?? 0) - (b.startMin ?? 0));
   const free: Room[] = [];
   const taken: { room: Room; stay: Stay }[] = [];
   for (const room of data.rooms) {
@@ -68,7 +72,28 @@ export function TodayPage() {
           </ul>
         </>
       )}
-      {target && <StaySheet target={target} today={data.today} onClose={() => setTarget(undefined)} onSaved={reload} />}
+      {naps.length > 0 && (
+        <>
+          <h2>{plural(naps.length, "sieste")} aujourd'hui</h2>
+          <ul className="rooms">
+            {naps.map((stay) => {
+              const room = data.rooms.find((r) => r.id === stay.roomId);
+              const { tone, label } = describeStay(stay);
+              return room && (
+                <li key={stay.id} className={tone}>
+                  <div>
+                    <strong>{toTime(stay.startMin ?? 0)} à {toTime(stay.endMin ?? 0)}</strong>
+                    <span>Chambre {room.name}, {label}</span>
+                  </div>
+                  <button type="button" aria-label={`Voir la sieste, chambre ${room.name}`}
+                    onClick={() => setTarget({ room, stay })}>Voir</button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+      {target && <StaySheet target={target} today={data.today} schedule={data.schedule} onClose={() => setTarget(undefined)} onSaved={reload} />}
     </main>
   );
 }
