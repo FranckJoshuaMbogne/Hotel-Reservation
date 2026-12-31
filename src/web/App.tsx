@@ -8,6 +8,7 @@ import { ErrorText } from "./components/ui";
 import { useAttention, useLive } from "./hooks";
 import { AuthPage } from "./pages/AuthPage";
 import { CalendarPage } from "./pages/CalendarPage";
+import { HomePage } from "./pages/HomePage";
 import { PaymentsPage } from "./pages/PaymentsPage";
 import { RoomsPage } from "./pages/RoomsPage";
 import { PassPage, ScanPage } from "./pages/ScanPage";
@@ -52,10 +53,11 @@ export default function App() {
     return (
       <BrowserRouter>
         <Routes>
+          <Route path="/" element={<HomePage />} />
           <Route path="/connexion" element={<AuthPage key="login" mode="login" onSignedIn={reload} />} />
           <Route path="/inscription" element={<AuthPage key="signup" mode="signup" onSignedIn={reload} />} />
           <Route path="/passe/:pass" element={<AuthPage key="pass" mode="login" forPass onSignedIn={reload} />} />
-          <Route path="*" element={<Navigate to="/inscription" replace />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>
     );
