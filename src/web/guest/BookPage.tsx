@@ -1,5 +1,5 @@
 import { AirVent, BedDouble, CalendarDays, ChevronRight, Clock, Fan, MapPin, Moon, Phone, QrCode, ShieldCheck, Smartphone, Sun, Users } from "lucide-react";
-import { type CSSProperties, type FormEvent, useEffect, useState } from "react";
+import { type CSSProperties, type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { type Booking, MAX_ONLINE_NIGHTS, type NapRoom, type PublicProperty, type Room } from "../../shared/api";
 import { addDays, isDate, nightsBetween, toTime } from "../../shared/dates";
@@ -8,7 +8,8 @@ import { Logo, useBranding } from "../components/Brand";
 import { ErrorText, Field, Sheet } from "../components/ui";
 import { duration, longDate, money, period, plural } from "../format";
 import { messageOf, useAction } from "../hooks";
-import { comfort, Facade, RoomArt } from "./Art";
+import { comfort, Facade } from "./Art";
+import { Gallery, viewsOf } from "./Gallery";
 import { recall, remember } from "./pending";
 
 export function BookPage({ slug }: { slug: string }) {
@@ -102,7 +103,7 @@ function useAvailability<T>(path: string) {
 function groupRooms<T extends Room>(rooms: T[]): T[][] {
   const groups = new Map<string, T[]>();
   for (const room of rooms) {
-    const key = JSON.stringify([room.category.trim().toLowerCase(), room.capacity, room.pricePerNight, room.napPrice, room.depositAmount, room.photoPath]);
+    const key = JSON.stringify([room.category.trim().toLowerCase(), room.capacity, room.pricePerNight, room.napPrice, room.depositAmount]);
     groups.set(key, [...(groups.get(key) ?? []), room]);
   }
   return [...groups.values()];
@@ -115,11 +116,6 @@ const titleOf = (rooms: Room[]) => {
   return name[0]!.toUpperCase() + name.slice(1);
 };
 
-/** La vraie photo si l'établissement en a une, sinon un dessin. */
-const Picture = ({ rooms }: { rooms: Room[] }) => rooms[0]!.photoPath
-  ? <img className="photo" src={rooms[0]!.photoPath} alt={`Photo : ${titleOf(rooms)}`} width={496} height={372} />
-  : <RoomArt room={rooms[0]!} />;
-
 function Features({ room }: { room: Room }) {
   const { fan, air } = comfort(room.category);
   return (
@@ -129,6 +125,25 @@ function Features({ room }: { room: Room }) {
       {air && <li><AirVent aria-hidden="true" />Climatisation</li>}
       {room.depositAmount > 0 && <li><ShieldCheck aria-hidden="true" />Caution</li>}
     </ul>
+  );
+}
+
+/** Un type de chambre. Si ses chambres ont des photos différentes, le client réserve celle qu'il regarde. */
+function Offer<T extends Room>({ rooms, order, children }: { rooms: T[]; order: number; children: (shown: T[], name: string) => ReactNode }) {
+  const [index, setIndex] = useState(0);
+  const views = viewsOf(rooms);
+  const shown = views[index] ?? views[0]!;
+  const title = titleOf(rooms);
+  const name = views.length > 1 && shown.length === 1 && rooms[0]!.category.trim() ? `${title} ${shown[0]!.name}` : title;
+  return (
+    <article className="offer" style={{ "--i": order } as CSSProperties}>
+      <Gallery views={views} title={title} onView={setIndex} />
+      <div className="offer-body">
+        <h3>{title}</h3>
+        <Features room={rooms[0]!} />
+        {children(shown, name)}
+      </div>
+    </article>
   );
 }
 
@@ -153,7 +168,7 @@ function requestedDates(today: string) {
 function Nights({ property }: { property: PublicProperty }) {
   const { today } = property;
   const [dates, setDates] = useState(() => requestedDates(today));
-  const [chosen, setChosen] = useState<Room[]>();
+  const [chosen, setChosen] = useState<{ rooms: Room[]; name: string }>();
   const nights = dates.checkIn && dates.checkOut ? nightsBetween(dates.checkIn, dates.checkOut) : 0;
   const query = nights >= 1 && nights <= MAX_ONLINE_NIGHTS ? new URLSearchParams(dates).toString() : "";
   const { list, error, retry } = useAvailability<Room>(query && `/public/properties/${property.slug}/rooms?${query}`);
@@ -190,28 +205,24 @@ function Nights({ property }: { property: PublicProperty }) {
       )}
       {query && !error && !list && <Skeleton />}
       <div className="offers" key={query}>
-        {groupRooms(list ?? []).map((rooms, i) => {
-          const room = rooms[0]!;
-          return (
-            <article key={room.id} className="offer" style={{ "--i": i } as CSSProperties}>
-              <Picture rooms={rooms} />
-              <div>
-                <h3>{titleOf(rooms)}</h3>
-                <Features room={room} />
+        {groupRooms(list ?? []).map((rooms, i) => (
+          <Offer key={rooms.map((r) => r.id).join()} rooms={rooms} order={i}>
+            {(shown, name) => (
+              <>
                 {rooms.length <= 3 && <p className="few">{rooms.length === 1 ? "Dernière chambre libre" : `Plus que ${rooms.length} chambres libres`}</p>}
                 <div className="price">
-                  <p><strong>{money(room.pricePerNight * nights, property.currency)}</strong>
-                    <small>{nights > 1 ? `${plural(nights, "nuit")} à ${money(room.pricePerNight, property.currency)}` : "la nuit"}</small></p>
-                  {property.bookable && <button type="button" className="primary" aria-label={`Réserver : ${titleOf(rooms)}`}
-                    onClick={() => setChosen(rooms)}>Réserver</button>}
+                  <p><strong>{money(rooms[0]!.pricePerNight * nights, property.currency)}</strong>
+                    <small>{nights > 1 ? `${plural(nights, "nuit")} à ${money(rooms[0]!.pricePerNight, property.currency)}` : "la nuit"}</small></p>
+                  {property.bookable && <button type="button" className="primary" aria-label={`Réserver : ${name}`}
+                    onClick={() => setChosen({ rooms: shown, name })}>Réserver</button>}
                 </div>
-              </div>
-            </article>
-          );
-        })}
+              </>
+            )}
+          </Offer>
+        ))}
       </div>
       {chosen && query && (
-        <GuestSheet property={property} rooms={chosen} price={chosen[0]!.pricePerNight * nights} path="holds" body={dates}
+        <GuestSheet property={property} {...chosen} price={chosen.rooms[0]!.pricePerNight * nights} path="holds" body={dates}
           when={period({ ...dates, startMin: null, endMin: null })}
           onClose={() => {
             setChosen(undefined);
@@ -225,7 +236,7 @@ function Nights({ property }: { property: PublicProperty }) {
 function Naps({ property }: { property: PublicProperty }) {
   const { today } = property;
   const [day, setDay] = useState(today);
-  const [chosen, setChosen] = useState<{ rooms: NapRoom[]; start: number }>();
+  const [chosen, setChosen] = useState<{ rooms: NapRoom[]; name: string; start: number }>();
   const { list, error, retry } = useAvailability<NapRoom>(day && `/public/properties/${property.slug}/naps?day=${day}`);
   const open = list?.filter((room) => room.starts.length > 0);
   return (
@@ -247,29 +258,24 @@ function Naps({ property }: { property: PublicProperty }) {
       )}
       {day && !error && !open && <Skeleton />}
       <div className="offers" key={day}>
-        {groupRooms(open ?? []).map((rooms, i) => {
-          const room = rooms[0]!;
-          const starts = [...new Set(rooms.flatMap((r) => r.starts))].sort((a, b) => a - b);
-          return (
-            <article key={room.id} className="offer" style={{ "--i": i } as CSSProperties}>
-              <Picture rooms={rooms} />
-              <div>
-                <h3>{titleOf(rooms)}</h3>
-                <Features room={room} />
-                <div className="price"><p><strong>{money(room.napPrice, property.currency)}</strong><small>les {duration(property.napMinutes)}</small></p></div>
+        {groupRooms(open ?? []).map((rooms, i) => (
+          <Offer key={rooms.map((r) => r.id).join()} rooms={rooms} order={i}>
+            {(shown, name) => (
+              <>
+                <div className="price"><p><strong>{money(rooms[0]!.napPrice, property.currency)}</strong><small>les {duration(property.napMinutes)}</small></p></div>
                 <div className="times">
-                  {starts.map((start) => (
-                    <button key={start} type="button" disabled={!property.bookable} aria-label={`${titleOf(rooms)} à ${toTime(start)}`}
-                      onClick={() => setChosen({ rooms: rooms.filter((r) => r.starts.includes(start)), start })}>{toTime(start)}</button>
+                  {[...new Set(shown.flatMap((r) => r.starts))].sort((a, b) => a - b).map((start) => (
+                    <button key={start} type="button" disabled={!property.bookable} aria-label={`${name} à ${toTime(start)}`}
+                      onClick={() => setChosen({ rooms: shown.filter((r) => r.starts.includes(start)), name, start })}>{toTime(start)}</button>
                   ))}
                 </div>
-              </div>
-            </article>
-          );
-        })}
+              </>
+            )}
+          </Offer>
+        ))}
       </div>
       {chosen && (
-        <GuestSheet property={property} rooms={chosen.rooms} price={chosen.rooms[0]!.napPrice} path="nap-holds"
+        <GuestSheet property={property} rooms={chosen.rooms} name={chosen.name} price={chosen.rooms[0]!.napPrice} path="nap-holds"
           body={{ day, startMin: chosen.start }}
           when={`${longDate(day)}, de ${toTime(chosen.start)} à ${toTime(chosen.start + property.napMinutes)}`}
           onClose={() => {
@@ -296,8 +302,8 @@ async function holdFirstFree(rooms: Room[], hold: (roomId: string) => Promise<{ 
   throw last;
 }
 
-function GuestSheet({ property, rooms, price, when, path, body, onClose }: {
-  property: PublicProperty; rooms: Room[]; price: number; when: string; path: string; body: object; onClose: () => void;
+function GuestSheet({ property, rooms, name, price, when, path, body, onClose }: {
+  property: PublicProperty; rooms: Room[]; name: string; price: number; when: string; path: string; body: object; onClose: () => void;
 }) {
   const navigate = useNavigate();
   const [id] = useState(() => crypto.randomUUID());
@@ -315,7 +321,7 @@ function GuestSheet({ property, rooms, price, when, path, body, onClose }: {
     });
   };
   return (
-    <Sheet title={titleOf(rooms)} onClose={onClose}>
+    <Sheet title={name} onClose={onClose}>
       <ul className="recap">
         <li><CalendarDays aria-hidden="true" />{when[0]!.toUpperCase() + when.slice(1)}</li>
         <li><BedDouble aria-hidden="true" /><strong>{money(price, property.currency)}</strong></li>
