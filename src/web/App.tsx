@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Link, NavLink, Route, Routes } from "react-router";
 import type { Desk, Me, PaymentsToHandle } from "../shared/api";
 import { api, ApiError } from "./api";
@@ -15,6 +15,8 @@ import { PassPage, ScanPage } from "./pages/ScanPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { TodayPage } from "./pages/TodayPage";
 import { type Session, SessionContext } from "./session";
+
+const PosterPage = lazy(() => import("./pages/PosterPage"));
 
 const SELECTED = "selected-property";
 
@@ -123,6 +125,7 @@ function SignedIn({ onSignedOut, ...session }: Pick<Session, "me" | "property" |
           <Route path="/calendrier" element={<CalendarPage />} />
           <Route path="/paiements" element={<PaymentsPage />} />
           <Route path="/chambres" element={<RoomsPage />} />
+          <Route path="/affiche" element={<Suspense><PosterPage /></Suspense>} />
           <Route path="/reglages" element={<SettingsPage onSignedOut={onSignedOut} />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

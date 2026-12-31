@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import type { Calendar, PaymentsToHandle, PaymentSettings, Property, Role, ManagedRoom, StayInfo } from "../shared/api";
-import { arrivalSchema, confirmPaymentSchema, createRoomsSchema, createStaySchema, departureSchema, napStaySchema, paymentSettingsSchema, propertySchema, refundSchema, rejectPaymentSchema, roomStatusSchema, scheduleSchema, stayInfoSchema, updateRoomSchema, updateStaySchema } from "../shared/schemas";
+import { arrivalSchema, cancelBookingSchema, confirmPaymentSchema, createRoomsSchema, createStaySchema, departureSchema, napStaySchema, paymentSettingsSchema, propertySchema, refundSchema, rejectPaymentSchema, roomStatusSchema, scheduleSchema, stayInfoSchema, updateRoomSchema, updateStaySchema } from "../shared/schemas";
 import { addDays, isDate, todayIn } from "../shared/dates";
 import { PROPERTY_COLUMNS, requireUser } from "./auth";
 import { arrive, depart, findVisit, readDesk, readStayInfo, saveStayInfo, setRoomStatus } from "./desk";
@@ -10,7 +10,7 @@ import { HttpError, isUniqueViolation, readBody } from "./http";
 import { confirmPayment, listToHandle, readPaymentSettings, recordRefund, rejectPayment, savePaymentSettings } from "./payments";
 import { readPass } from "./passes";
 import { createNap, readSchedule, saveSchedule } from "./naps";
-import { cancelStay, createStay, listStays, updateStay } from "./stays";
+import { cancelBooking, cancelStay, createStay, listStays, updateStay } from "./stays";
 
 const ROOM_COLUMNS = `id, name, category, capacity, price_per_night AS pricePerNight, deposit_amount AS depositAmount, nap_price AS napPrice, photo_path AS photoPath,
   housekeeping_status AS status`;
@@ -200,6 +200,11 @@ export const properties = new Hono<AppEnv>()
   })
   .post("/:propertyId/stays/:stayId/cancel", async (c) => {
     await cancelStay(c.env.DB, c.get("property"), c.req.param("stayId"));
+    return c.json({ ok: true });
+  })
+  .post("/:propertyId/stays/:stayId/cancel-booking", requireManager, async (c) => {
+    const { keepAdvance } = await readBody(c, cancelBookingSchema);
+    await cancelBooking(c.env.DB, c.get("property"), c.req.param("stayId"), keepAdvance);
     return c.json({ ok: true });
   })
   .get("/:propertyId/desk", async (c) => c.json(await readDesk(c.env.DB, c.get("property"))))

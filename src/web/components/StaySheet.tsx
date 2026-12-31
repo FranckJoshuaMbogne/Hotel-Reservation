@@ -101,7 +101,7 @@ function NapSheet({ target: { room }, day: firstDay, today, schedule, picker, on
 
 /** Saisie ou modification d'un séjour. Les valeurs par défaut permettent d'enregistrer en un seul appui. */
 function NightSheet({ target, today, picker, onClose, onSaved, onReceive }: SheetProps & { picker?: ReactNode }) {
-  const { property } = useSession();
+  const { property, canManage } = useSession();
   const { room } = target;
   const stay = "stay" in target ? target.stay : undefined;
   const start = stay?.checkIn ?? ("date" in target ? target.date : today);
@@ -162,6 +162,7 @@ function NightSheet({ target, today, picker, onClose, onSaved, onReceive }: Shee
         {stay.status === "verifying" && <Link className="button primary" to="/paiements">Vérifier le paiement</Link>}
         {receive}
         {stay.guestPhone && <p><a href={`tel:${stay.guestPhone}`}>{stay.guestPhone}</a></p>}
+        {stay.kind === "online" && stay.status === "confirmed" && canManage && <CancelBooking stay={stay} onDone={finish} />}
         {stay.kind !== "online" && stay.status !== "checked_out" && <CancelStay stay={stay} onDone={finish} />}
       </Sheet>
     );
@@ -205,6 +206,29 @@ function NightSheet({ target, today, picker, onClose, onSaved, onReceive }: Shee
         {stay && <CancelStay stay={stay} onDone={finish} />}
       </form>
     </Sheet>
+  );
+}
+
+function CancelBooking({ stay, onDone }: { stay: Stay; onDone: () => Promise<void> }) {
+  const { property, payments } = useSession();
+  const [confirming, setConfirming] = useState(false);
+  const { pending, error, run } = useAction();
+  if (!confirming) {
+    return <button type="button" className="quiet danger-text" onClick={() => setConfirming(true)}>Annuler cette réservation</button>;
+  }
+  const cancel = (keepAdvance: boolean) => void run(async () => {
+    await api(`/properties/${property.id}/stays/${stay.id}/cancel-booking`, "POST", { keepAdvance });
+    await payments.reload();
+    await onDone();
+  });
+  return (
+    <div className="confirm">
+      <p>{stay.guestName} a déjà payé un acompte. La chambre sera libérée et sa page affichera l'annulation. Que devient l'acompte ?</p>
+      <ErrorText>{error}</ErrorText>
+      <button type="button" className="danger" disabled={pending} onClick={() => cancel(false)}>Annuler, je rembourse l'acompte</button>
+      <button type="button" className="danger" disabled={pending} onClick={() => cancel(true)}>Annuler, je garde l'acompte</button>
+      <button type="button" onClick={() => setConfirming(false)}>Ne pas annuler</button>
+    </div>
   );
 }
 

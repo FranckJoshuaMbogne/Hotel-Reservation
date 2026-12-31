@@ -152,6 +152,7 @@ export const roomStatusSchema = z.object({ status: z.enum(["ready", "dirty"]) })
 export const arrivalTimeSchema = z.object({ arrivalMin: minute.max(1439) });
 export const stayInfoSchema = z.object({ wifiName: text(60), wifiPassword: text(80), houseRules: text(2000) });
 
+export const cancelBookingSchema = z.object({ keepAdvance: z.boolean() });
 export const confirmPaymentSchema = z.object({ receivedAmount: amount.min(1, "Indiquez le montant reçu.") });
 export const rejectPaymentSchema = z.object({ release: z.boolean() });
 export const refundSchema = z.object({

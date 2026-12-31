@@ -189,4 +189,22 @@ export async function cancelStay(db: D1Database, property: Property, id: string)
   if (status !== "cancelled") throw notEditable();
 }
 
+/** Réservation en ligne annulée par le gérant. Un acompte à rendre passe dans « À rembourser ». */
+export async function cancelBooking(db: D1Database, property: Property, id: string, keepAdvance: boolean): Promise<void> {
+  const { meta } = await db
+    .prepare(
+      `UPDATE stays SET status = 'cancelled', advance_kept = ?, updated_at = ?
+       WHERE id = ? AND property_id = ? AND kind = 'online' AND status = 'confirmed'`,
+    )
+    .bind(Number(keepAdvance), Date.now(), id, property.id)
+    .run();
+  if (meta.changes) return;
+  const current = await db
+    .prepare("SELECT status, advance_kept AS kept FROM stays WHERE id = ? AND property_id = ? AND kind = 'online'")
+    .bind(id, property.id)
+    .first<{ status: string; kept: number }>();
+  if (!current) throw new HttpError(404, "stay_not_found", "Réservation introuvable.");
+  if (current.status !== "cancelled" || current.kept !== Number(keepAdvance)) throw notEditable();
+}
+
 const notEditable = () => new HttpError(409, "stay_not_editable", "Ce séjour ne peut plus être modifié ici.");

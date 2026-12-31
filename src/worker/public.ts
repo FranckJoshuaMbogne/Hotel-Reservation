@@ -57,7 +57,7 @@ interface BookingRow {
   checkIn: string; checkOut: string; startMin: number | null; endMin: number | null;
   guestName: string; guestPhone: string; totalAmount: number;
   advanceAmount: number; status: string; holdExpiresAt: number | null; timezone: string; currency: string;
-  arrivalMin: number | null;
+  arrivalMin: number | null; advanceKept: number;
 }
 
 async function findBooking(db: D1Database, token: string): Promise<BookingRow> {
@@ -67,7 +67,7 @@ async function findBooking(db: D1Database, token: string): Promise<BookingRow> {
          r.name AS roomName, r.deposit_amount AS depositAmount, s.check_in AS checkIn, s.check_out AS checkOut,
          s.start_min AS startMin, s.end_min AS endMin, s.guest_name AS guestName, s.guest_phone AS guestPhone, s.total_amount AS totalAmount,
          s.advance_amount AS advanceAmount, s.status, s.hold_expires_at AS holdExpiresAt,
-         s.arrival_min AS arrivalMin
+         s.arrival_min AS arrivalMin, s.advance_kept AS advanceKept
        FROM stays s JOIN rooms r ON r.id = s.room_id JOIN properties p ON p.id = s.property_id
        WHERE s.access_token = ?`,
     )
@@ -82,9 +82,9 @@ async function toBooking({ DB: db, PASSWORD_PEPPER }: Env, row: BookingRow): Pro
     findProperty(db, row.slug),
     readPaymentSettings(db, row.propertyId),
     db
-      .prepare("SELECT status, reference FROM payments WHERE stay_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1")
+      .prepare("SELECT status, reference, received_amount AS received, (SELECT COALESCE(SUM(amount), 0) FROM refunds WHERE payment_id = payments.id) AS refunded FROM payments WHERE stay_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1")
       .bind(row.id)
-      .first<{ status: string; reference: string }>(),
+      .first<{ status: string; reference: string; received: number | null; refunded: number }>(),
     readSchedule(db, row.propertyId),
     row.status === "checked_in" ? readStayInfo(db, row.propertyId) : null,
   ]);
@@ -106,6 +106,8 @@ async function toBooking({ DB: db, PASSWORD_PEPPER }: Env, row: BookingRow): Pro
     expiresInMs,
     reference: paid ? payment.reference : null,
     rejectedReference: payment?.status === "rejected" ? payment.reference : null,
+    refund: row.status !== "cancelled" || payment?.status !== "confirmed" ? null
+      : row.advanceKept ? "kept" : payment.refunded >= (payment.received ?? 0) ? "done" : "due",
     pass: row.status === "confirmed" || row.status === "checked_in" ? await signPass(PASSWORD_PEPPER, row.id) : null,
     arrivalMin: row.arrivalMin, checkInMin: schedule.checkInMin, checkOutMin: schedule.checkOutMin, info,
     channels: settings.channels.map((c) => ({
@@ -123,7 +125,7 @@ interface HoldRequest {
 
 async function holdRoom(db: D1Database, property: PropertyRow, input: HoldRequest) {
   if (!property.channelCount) {
-    throw new HttpError(409, "not_bookable", "La réservation en ligne n'est pas encore ouverte. Appelez l'établissement.");
+    throw new HttpError(409, "not_bookable", "La réservation en ligne n'est pas ouverte. Appelez l'établissement.");
   }
   const now = Date.now();
   const token = randomToken();
@@ -173,6 +175,11 @@ async function holdRoom(db: D1Database, property: PropertyRow, input: HoldReques
 }
 
 export const publicBooking = new Hono<AppEnv>()
+  // Lu par widget.js depuis le site des établissements : données publiques, sans cookie.
+  .use("/properties/*", async (c, next) => {
+    if (c.req.method === "GET") c.header("Access-Control-Allow-Origin", "*");
+    await next();
+  })
   .get("/properties/:slug", async (c) => c.json(toPublic(await findProperty(c.env.DB, c.req.param("slug")))))
   .get("/properties/:slug/rooms", async (c) => {
     const property = await findProperty(c.env.DB, c.req.param("slug"));

@@ -2,7 +2,7 @@ import { AirVent, BedDouble, CalendarDays, ChevronRight, Clock, Fan, MapPin, Moo
 import { type CSSProperties, type FormEvent, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { type Booking, MAX_ONLINE_NIGHTS, type NapRoom, type PublicProperty, type Room } from "../../shared/api";
-import { addDays, nightsBetween, toTime } from "../../shared/dates";
+import { addDays, isDate, nightsBetween, toTime } from "../../shared/dates";
 import { api, ApiError } from "../api";
 import { Logo, useBranding } from "../components/Brand";
 import { ErrorText, Field, Sheet } from "../components/ui";
@@ -63,7 +63,7 @@ export function BookPage({ slug }: { slug: string }) {
         )}
         {!property.bookable && (
           <div className="notice call">
-            <p>La réservation en ligne n'est pas encore ouverte. Appelez l'établissement pour réserver.</p>
+            <p>La réservation en ligne n'est pas ouverte pour le moment. Appelez l'établissement pour réserver.</p>
             <a className="button" href={`tel:${property.phone}`}><Phone aria-hidden="true" />{property.phone}</a>
           </div>
         )}
@@ -141,9 +141,18 @@ function weekend(today: string) {
   return { checkIn: start, checkOut: addDays(start, weekDay === 6 ? 1 : 2) };
 }
 
+/** Dates choisies sur le site de l'établissement, transmises par widget.js. */
+function requestedDates(today: string) {
+  const query = new URLSearchParams(location.search);
+  const checkIn = query.get("arrivee") ?? "";
+  const checkOut = query.get("depart") ?? "";
+  const valid = isDate(checkIn) && isDate(checkOut) && checkIn >= today && checkOut > checkIn;
+  return valid ? { checkIn, checkOut } : { checkIn: today, checkOut: addDays(today, 1) };
+}
+
 function Nights({ property }: { property: PublicProperty }) {
   const { today } = property;
-  const [dates, setDates] = useState({ checkIn: today, checkOut: addDays(today, 1) });
+  const [dates, setDates] = useState(() => requestedDates(today));
   const [chosen, setChosen] = useState<Room[]>();
   const nights = dates.checkIn && dates.checkOut ? nightsBetween(dates.checkIn, dates.checkOut) : 0;
   const query = nights >= 1 && nights <= MAX_ONLINE_NIGHTS ? new URLSearchParams(dates).toString() : "";

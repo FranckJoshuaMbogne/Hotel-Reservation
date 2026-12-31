@@ -131,6 +131,10 @@ function Status({ booking, token, reload }: { booking: Booking; token: string; r
       return (
         <>
           <h1>Réservation annulée</h1>
+          {booking.refund === "due" && <p>{property.name} doit vous rendre l'acompte (référence {booking.reference}).</p>}
+          {booking.refund === "done" && <p>{property.name} indique vous avoir rendu l'acompte.</p>}
+          {booking.refund === "kept" && <p>{property.name} indique que l'acompte n'est pas remboursé. Contactez l'établissement si vous n'êtes pas d'accord.</p>}
+          {booking.refund && contact(`Bonjour, au sujet de ma réservation annulée. Référence de paiement : ${booking.reference}. Nom : ${booking.guestName}.`)}
           {booking.rejectedReference && <p>{property.name} n'a pas retrouvé le paiement {booking.rejectedReference}.</p>}
           <Link className="button primary" to={`/r/${property.slug}`}>Faire une nouvelle réservation</Link>
           {booking.rejectedReference && contact(`Bonjour, ma réservation a été annulée. Référence de paiement : ${booking.rejectedReference}. Nom : ${booking.guestName}.`)}

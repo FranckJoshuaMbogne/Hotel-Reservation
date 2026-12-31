@@ -89,7 +89,7 @@ function Refund({ payment }: { payment: PaymentToHandle }) {
   const { pending, error, run } = useAction();
   return (
     <Summary payment={payment}>
-      <p>La chambre n'est plus disponible pour ce client. Reste à rendre : <strong>{money(remaining, property.currency)}</strong></p>
+      <p>La réservation est annulée ou la chambre n'est plus disponible. Reste à rendre : <strong>{money(remaining, property.currency)}</strong></p>
       {canManage ? (
         <form onSubmit={(event) => {
           event.preventDefault();
