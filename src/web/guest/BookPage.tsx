@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router";
 import { type Booking, MAX_ONLINE_NIGHTS, type PublicProperty, type Room } from "../../shared/api";
 import { addDays, nightsBetween } from "../../shared/dates";
 import { api } from "../api";
+import { Logo, useBranding } from "../components/Brand";
 import { ErrorText, Field, Sheet } from "../components/ui";
 import { money, plural, shortDate } from "../format";
 import { messageOf, useAction } from "../hooks";
@@ -27,6 +28,7 @@ export function BookPage({ slug }: { slug: string }) {
     if (token) api<Booking>(`/public/bookings/${token}`).then((booking) => setResume({ token, booking }), () => {});
   }, [slug]);
 
+  useBranding(property);
   const nights = dates.checkIn && dates.checkOut ? nightsBetween(dates.checkIn, dates.checkOut) : 0;
   const query = nights >= 1 && nights <= MAX_ONLINE_NIGHTS ? new URLSearchParams(dates).toString() : "";
   const [attempt, setAttempt] = useState(0);
@@ -50,8 +52,11 @@ export function BookPage({ slug }: { slug: string }) {
   return (
     <>
       <header className="top guest-top">
-        <strong>{property.name}</strong>
-        <span>{[property.district, property.city].filter(Boolean).join(", ")}</span>
+        <Logo branding={property} />
+        <div>
+          <strong>{property.name}</strong>
+          <span>{[property.district, property.city].filter(Boolean).join(", ")}</span>
+        </div>
       </header>
       <main className="guest">
         {resumable && (

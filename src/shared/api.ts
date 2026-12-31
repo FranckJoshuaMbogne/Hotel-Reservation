@@ -20,7 +20,14 @@ export interface PaymentSettings {
   channels: { operator: Operator; ussdCode: string; merchantName: string }[];
 }
 
-export interface Property {
+/** Charte de l'établissement ; null : présentation par défaut. */
+export interface Branding {
+  brandColor: string | null;
+  accentColor: string | null;
+  logoPath: string | null;
+}
+
+export interface Property extends Branding {
   id: string;
   slug: string;
   name: string;
@@ -69,7 +76,7 @@ export interface Calendar {
   stays: Stay[];
 }
 
-export interface PublicProperty extends Pick<Property, "slug" | "name" | "type" | "city" | "district" | "phone" | "currency"> {
+export interface PublicProperty extends Pick<Property, "slug" | "name" | "type" | "city" | "district" | "phone" | "currency">, Branding {
   today: string;
   /** Faux tant que l'établissement n'a enregistré aucun code marchand. */
   bookable: boolean;

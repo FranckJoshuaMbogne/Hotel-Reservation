@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { BrowserRouter, Navigate, NavLink, Route, Routes } from "react-router";
 import type { Me, PaymentsToHandle } from "../shared/api";
 import { api, ApiError } from "./api";
+import { Logo, useBranding } from "./components/Brand";
 import { PropertyForm } from "./components/PropertyForm";
 import { ErrorText } from "./components/ui";
 import { useLive } from "./hooks";
@@ -83,11 +84,13 @@ function SignedIn({ onSignedOut, ...session }: Pick<Session, "me" | "property" |
 }) {
   const { me, property, selectProperty } = session;
   const payments = useLive<PaymentsToHandle>(`/properties/${property.id}/payments`, 20_000);
+  useBranding(property);
   const waiting = (payments.data?.toReview.length ?? 0) + (payments.data?.toRefund.length ?? 0);
   return (
     <SessionContext value={{ ...session, payments, canManage: me.role !== "receptionist" }}>
       <BrowserRouter>
         <header className="top">
+          <Logo branding={property} />
           {me.properties.length > 1 ? (
             <select aria-label="Établissement" value={property.id} onChange={(e) => selectProperty(e.target.value)}>
               {me.properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}

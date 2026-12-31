@@ -36,6 +36,8 @@ Les types et validations communs sont dans `src/shared`.
   établissement et par opérateur.
 - **Retards.** Un client qui déclare son paiement après les 15 minutes récupère sa chambre si elle est libre.
   Sinon son paiement reste suivi jusqu'au remboursement.
+- **Charte.** Les couleurs et le logo d'un établissement sont dans `properties` (`brand_color`, `accent_color`,
+  `logo_path`). Celle de Nid Hotel s'applique avec `seeds/nid-hotel.sql`.
 
 ## Mettre en ligne sur Cloudflare
 

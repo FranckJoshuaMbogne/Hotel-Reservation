@@ -2,12 +2,14 @@ import { type FormEvent, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { type Booking, OPERATOR_NAMES, type Operator } from "../../shared/api";
 import { api } from "../api";
+import { Logo, useBranding } from "../components/Brand";
 import { Choice, CopyButton, ErrorText, Field } from "../components/ui";
 import { money, shortDate, whatsappLink } from "../format";
 import { useAction, useLive } from "../hooks";
 
 export function StayPage({ token }: { token: string }) {
   const { data: booking, error, reload } = useLive<Booking>(`/public/bookings/${token}`, 15_000);
+  useBranding(booking?.property);
   if (!booking) {
     return <main className="narrow"><ErrorText>{error}</ErrorText>{!error && <p className="muted">Chargement…</p>}</main>;
   }
@@ -16,8 +18,11 @@ export function StayPage({ token }: { token: string }) {
   return (
     <>
       <header className="top guest-top">
-        <strong>{property.name}</strong>
-        <span>Chambre {booking.roomName}, du {shortDate(booking.checkIn)} au {shortDate(booking.checkOut)}</span>
+        <Logo branding={property} />
+        <div>
+          <strong>{property.name}</strong>
+          <span>Chambre {booking.roomName}, du {shortDate(booking.checkIn)} au {shortDate(booking.checkOut)}</span>
+        </div>
       </header>
       <main className="guest">
         <ErrorText>{error}</ErrorText>

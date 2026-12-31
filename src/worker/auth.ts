@@ -12,7 +12,8 @@ const SESSION_MS = 30 * 86_400_000;
 const TRIAL_MONTHS = 6;
 
 /** Colonnes exposées d'un établissement (alias p). */
-export const PROPERTY_COLUMNS = "p.id, p.slug, p.name, p.type, p.city, p.district, p.phone, p.currency, p.timezone";
+export const PROPERTY_COLUMNS = "p.id, p.slug, p.name, p.type, p.city, p.district, p.phone, p.currency, p.timezone, " +
+  "p.brand_color AS brandColor, p.accent_color AS accentColor, p.logo_path AS logoPath";
 
 function trialEnd(now: number): number {
   const end = new Date(now);

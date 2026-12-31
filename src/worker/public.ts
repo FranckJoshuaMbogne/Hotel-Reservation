@@ -20,7 +20,8 @@ async function findProperty(db: D1Database, slug: string): Promise<PropertyRow> 
   const row = await db
     .prepare(
       `SELECT id, slug, name, type, city, district, phone, currency, timezone, hold_minutes AS holdMinutes,
-         advance_percent AS advancePercent,
+         advance_percent AS advancePercent, brand_color AS brandColor, accent_color AS accentColor,
+         logo_path AS logoPath,
          (SELECT COUNT(*) FROM payment_channels WHERE property_id = properties.id AND active = 1) AS channelCount
        FROM properties WHERE slug = ?`,
     )
@@ -32,6 +33,7 @@ async function findProperty(db: D1Database, slug: string): Promise<PropertyRow> 
 
 const toPublic = (p: PropertyRow): PublicProperty => ({
   slug: p.slug, name: p.name, type: p.type, city: p.city, district: p.district, phone: p.phone, currency: p.currency,
+  brandColor: p.brandColor, accentColor: p.accentColor, logoPath: p.logoPath,
   today: todayIn(p.timezone), bookable: p.channelCount > 0,
 });
 
