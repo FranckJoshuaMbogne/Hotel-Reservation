@@ -1,4 +1,5 @@
 import { BrowserRouter, Route, Routes, useParams } from "react-router";
+import "./guest.css";
 import { BookPage } from "./BookPage";
 import { StayPage } from "./StayPage";
 

@@ -188,7 +188,7 @@ export const publicBooking = new Hono<AppEnv>()
     const { results } = await c.env.DB
       .prepare(
         `SELECT id, name, category, capacity, price_per_night AS pricePerNight, deposit_amount AS depositAmount,
-           nap_price AS napPrice
+           nap_price AS napPrice, photo_path AS photoPath
          FROM rooms WHERE property_id = ? AND active = 1 AND price_per_night > 0
            AND NOT EXISTS (
              SELECT 1 FROM room_nights n JOIN stays s ON s.id = n.stay_id

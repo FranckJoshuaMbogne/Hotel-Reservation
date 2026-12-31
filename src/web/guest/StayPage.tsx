@@ -1,5 +1,7 @@
+import { BedDouble, Check, Clock, KeyRound, MessageCircle, Phone, ScanLine, Wifi } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { Link } from "react-router";
+import { Facade } from "./Art";
 import { type Booking, type StayInfo, OPERATOR_NAMES, type Operator } from "../../shared/api";
 import { api } from "../api";
 import { toTime, fromTime } from "../../shared/dates";
@@ -29,9 +31,10 @@ export function StayPage({ token }: { token: string }) {
       </header>
       <main className="guest">
         <ErrorText>{error}</ErrorText>
+        <Progress state={booking.state} />
         <Status booking={booking} token={token} reload={reload} />
         <section>
-          <h2>Votre séjour</h2>
+          <h2><BedDouble aria-hidden="true" />Votre séjour</h2>
           <dl>
             <dt>Total</dt><dd>{price(booking.totalAmount)}</dd>
             <dt>Acompte</dt><dd>{price(booking.advanceAmount)}</dd>
@@ -44,12 +47,30 @@ export function StayPage({ token }: { token: string }) {
   );
 }
 
+/** Où en est le client. Masqué quand la réservation n'avance plus. */
+function Progress({ state }: { state: Booking["state"] }) {
+  const current = { awaiting_payment: 1, verifying: 2, confirmed: 3 }[state as string];
+  if (!current) return null;
+  return (
+    <ol className="progress" aria-label="Étapes de la réservation">
+      {["Chambre", "Paiement", "Vérification", "Pass"].map((label, i) => {
+        const done = i < current || state === "confirmed";
+        return (
+          <li key={label} className={done ? "done" : i === current ? "now" : undefined} aria-current={i === current ? "step" : undefined}>
+            <i aria-hidden="true">{done ? <Check /> : i + 1}</i>{label}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 function Status({ booking, token, reload }: { booking: Booking; token: string; reload: () => Promise<void> }) {
   const { property } = booking;
   const contact = (message: string) => (
     <div className="row">
-      <a className="button" href={whatsappLink(property.phone, message)} target="_blank" rel="noreferrer">WhatsApp</a>
-      <a className="button" href={`tel:${property.phone}`}>Appeler</a>
+      <a className="button" href={whatsappLink(property.phone, message)} target="_blank" rel="noreferrer"><MessageCircle aria-hidden="true" />WhatsApp</a>
+      <a className="button" href={`tel:${property.phone}`}><Phone aria-hidden="true" />Appeler</a>
     </div>
   );
   switch (booking.state) {
@@ -58,6 +79,7 @@ function Status({ booking, token, reload }: { booking: Booking; token: string; r
     case "verifying":
       return (
         <>
+          <div className="waiting" aria-hidden="true"><Clock /></div>
           <h1>Paiement en cours de vérification</h1>
           <p>Votre chambre est gardée. {property.name} vérifie la référence <strong>{booking.reference}</strong>.
             Cette page se met à jour toute seule, et vous pouvez la rouvrir plus tard.</p>
@@ -68,7 +90,8 @@ function Status({ booking, token, reload }: { booking: Booking; token: string; r
     case "confirmed":
       return (
         <>
-          <h1>Réservation confirmée</h1>
+          <div className="arrival-scene"><Facade mine /></div>
+          <h1><span className="done" aria-hidden="true"><Check /></span>Réservation confirmée</h1>
           <Pass booking={booking} />
           {booking.startMin === null && <ArrivalTime booking={booking} token={token} reload={reload} />}
           {contact(`Bonjour, au sujet de ma réservation de la chambre ${booking.roomName}, au nom de ${booking.guestName}.`)}
@@ -77,7 +100,8 @@ function Status({ booking, token, reload }: { booking: Booking; token: string; r
     case "arrived":
       return (
         <>
-          <h1>Bienvenue {booking.guestName}</h1>
+          <div className="arrival-scene"><Facade mine /></div>
+          <h1><span className="done" aria-hidden="true"><KeyRound /></span>Bienvenue {booking.guestName}</h1>
           <p>{booking.endMin === null
             ? `Départ le ${shortDate(booking.checkOut)}, avant ${toTime(booking.checkOutMin)}.`
             : `Votre sieste se termine à ${toTime(booking.endMin)}.`}</p>
@@ -134,11 +158,12 @@ function Pass({ booking }: { booking: Booking }) {
   return (
     <div className="pass">
       <QrCode value={`${location.origin}/passe/${booking.pass}`} label="QR à montrer à la réception" />
-      <div>
-        <strong>{booking.guestName}</strong>
-        <span>Chambre {booking.roomName}, {period(booking)}</span>
-      </div>
-      <p>Montrez cette page à la réception. Le QR change toutes les 5 minutes : une capture d'écran ne suffit pas.</p>
+      <dl>
+        <div><dt>Client</dt><dd>{booking.guestName}</dd></div>
+        <div><dt>Chambre</dt><dd>{booking.roomName}</dd></div>
+        <div><dt>Séjour</dt><dd>{period(booking)}</dd></div>
+      </dl>
+      <p><ScanLine aria-hidden="true" />Montrez cette page à la réception. Le QR change toutes les 5 minutes : une capture d'écran ne suffit pas.</p>
     </div>
   );
 }
@@ -173,7 +198,7 @@ function Info({ info }: { info: StayInfo }) {
     <>
       {info.wifiName && (
         <div className="card">
-          <p>Wi-Fi <strong>{info.wifiName}</strong></p>
+          <p><Wifi aria-hidden="true" /> Wi-Fi <strong>{info.wifiName}</strong></p>
           {info.wifiPassword && <><p className="code">{info.wifiPassword}</p><CopyButton value={info.wifiPassword} label="Copier le code" /></>}
         </div>
       )}
@@ -190,22 +215,31 @@ function Pay({ booking, token, reload }: { booking: Booking; token: string; relo
   if (!channel) return <p>Le paiement mobile est indisponible. <a href={`tel:${booking.property.phone}`}>Appelez l'établissement.</a></p>;
   return (
     <>
-      <h1>Payez {money(booking.advanceAmount, booking.property.currency)} pour garder la chambre</h1>
-      <Countdown ms={booking.expiresInMs} onEnd={reload} />
+      <div className="pay-head">
+        <h1>Payez {money(booking.advanceAmount, booking.property.currency)} pour garder la chambre</h1>
+        <Countdown ms={booking.expiresInMs} onEnd={reload} />
+      </div>
       {booking.rejectedReference && (
         <p className="error">La référence {booking.rejectedReference} n'a pas été retrouvée. Vérifiez-la dans votre SMS et
           saisissez-la à nouveau. Ne payez pas une deuxième fois.</p>
       )}
       {booking.channels.length > 1 && (
-        <Choice legend="Payer avec" name="operator" value={channel.operator} onChange={setOperator}
-          options={booking.channels.map((c) => [c.operator, OPERATOR_NAMES[c.operator]] as const)} />
+        <fieldset className="operators">
+          <legend>Payer avec</legend>
+          {booking.channels.map((c) => (
+            <label key={c.operator} className={c.operator}>
+              <input type="radio" name="operator" checked={c.operator === channel.operator} onChange={() => setOperator(c.operator)} />
+              <span>{OPERATOR_NAMES[c.operator]}</span>
+            </label>
+          ))}
+        </fieldset>
       )}
       <ol className="steps">
         <li>
           <h2>Composez ce code</h2>
-          <p className="code">{channel.code}</p>
+          <p className="code" key={channel.code}>{channel.code}</p>
           <div className="row">
-            <a className="button primary" href={`tel:${encodeURIComponent(channel.code)}`}>Composer</a>
+            <a className="button primary" href={`tel:${encodeURIComponent(channel.code)}`}><Phone aria-hidden="true" />Composer</a>
             <CopyButton key={channel.code} value={channel.code} label="Copier" />
           </div>
         </li>
@@ -260,10 +294,13 @@ function ReferenceForm({ booking, token, reload, operator }: {
       <Field label="Référence de la transaction" name="reference" required minLength={4} maxLength={60} autoComplete="off"
         autoCapitalize="characters" spellCheck={false} />
       <ErrorText>{error}</ErrorText>
-      <button className="primary" disabled={pending}>{pending ? "Envoi…" : "J'ai payé"}</button>
+      <button className={pending ? "primary busy" : "primary"} disabled={pending}>{pending ? "Envoi…" : "J'ai payé"}</button>
     </form>
   );
 }
+
+/** Durée du blocage par défaut ; au-delà, l'anneau reste plein. */
+const FULL_HOLD_S = 15 * 60;
 
 function Countdown({ ms, onEnd }: { ms: number; onEnd: () => Promise<void> }) {
   const [left, setLeft] = useState(ms);
@@ -283,7 +320,10 @@ function Countdown({ ms, onEnd }: { ms: number; onEnd: () => Promise<void> }) {
   const seconds = Math.ceil(left / 1000);
   return (
     <p className={seconds < 180 ? "countdown urgent" : "countdown"}>
-      Chambre gardée encore <strong role="timer">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</strong>
+      <svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="35" /><circle className="left" cx="40" cy="40" r="35"
+        pathLength={1} style={{ strokeDashoffset: 1 - Math.min(1, seconds / FULL_HOLD_S) }} /></svg>
+      <strong role="timer" aria-label="Temps restant">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</strong>
+      <span>Chambre gardée</span>
     </p>
   );
 }

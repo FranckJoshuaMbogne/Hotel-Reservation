@@ -75,6 +75,8 @@ export interface Room {
   depositAmount: number;
   /** 0 : pas de sieste dans cette chambre. */
   napPrice: number;
+  /** null : pas encore de photo. */
+  photoPath: string | null;
 }
 
 export type RoomStatus = "ready" | "occupied" | "dirty";
