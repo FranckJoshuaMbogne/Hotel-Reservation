@@ -1,12 +1,14 @@
-import { type FormEvent, useEffect, useState } from "react";
+import { AirVent, BedDouble, CalendarDays, ChevronRight, Clock, Fan, MapPin, Moon, Phone, QrCode, ShieldCheck, Smartphone, Sun, Users } from "lucide-react";
+import { type CSSProperties, type FormEvent, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { type Booking, MAX_ONLINE_NIGHTS, type NapRoom, type PublicProperty, type Room } from "../../shared/api";
 import { addDays, nightsBetween, toTime } from "../../shared/dates";
-import { api } from "../api";
+import { api, ApiError } from "../api";
 import { Logo, useBranding } from "../components/Brand";
-import { Choice, ErrorText, Field, Sheet } from "../components/ui";
-import { duration, money, period, plural } from "../format";
+import { ErrorText, Field, Sheet } from "../components/ui";
+import { duration, longDate, money, period, plural } from "../format";
 import { messageOf, useAction } from "../hooks";
+import { comfort, Facade, RoomArt } from "./Art";
 import { recall, remember } from "./pending";
 
 export function BookPage({ slug }: { slug: string }) {
@@ -25,35 +27,54 @@ export function BookPage({ slug }: { slug: string }) {
 
   useBranding(property);
   if (!property) return <main className="narrow"><ErrorText>{error}</ErrorText>{!error && <p className="muted">Chargement…</p>}</main>;
-  const resumable = resume && ["awaiting_payment", "verifying", "late"].includes(resume.booking.state);
+  const resumable = resume && ["awaiting_payment", "verifying", "late", "confirmed", "arrived"].includes(resume.booking.state);
+  const place = [property.district, property.city].filter(Boolean).join(", ");
 
   return (
-    <>
-      <header className="top guest-top">
-        <Logo branding={property} />
-        <div>
-          <strong>{property.name}</strong>
-          <span>{[property.district, property.city].filter(Boolean).join(", ")}</span>
+    <div className="book">
+      <header className="cover-page">
+        <div className="welcome">
+          <Logo branding={property} />
+          <h1>{property.name}</h1>
+          <p><MapPin aria-hidden="true" />{place}</p>
         </div>
+        <Facade />
       </header>
-      <main className="guest">
+      <main>
         {resumable && (
           <Link className="resume" to={`/sejour/${resume.token}`}>
-            <strong>{resume.booking.state === "awaiting_payment" ? "Terminer votre paiement" : "Suivre votre réservation"}</strong>
-            <span>Chambre {resume.booking.roomName}, {period(resume.booking)}</span>
+            <span><strong>{resume.booking.state === "awaiting_payment" ? "Terminer votre paiement" : "Voir votre réservation"}</strong>
+              Chambre {resume.booking.roomName}, {period(resume.booking)}</span>
+            <ChevronRight aria-hidden="true" />
           </Link>
         )}
-        <h1>Réservez votre chambre</h1>
         {property.naps && (
-          <Choice legend="Vous venez pour" name="unit" value={unit} onChange={setUnit}
-            options={[["night", "Nuit"], ["nap", `Sieste (${duration(property.napMinutes)})`]] as const} />
+          <fieldset className="units">
+            <legend>Vous venez pour</legend>
+            <label>
+              <input type="radio" name="unit" checked={unit === "night"} onChange={() => setUnit("night")} />
+              <span><Moon aria-hidden="true" /><b>Nuit</b><small>Une nuit ou plus</small></span>
+            </label>
+            <label>
+              <input type="radio" name="unit" checked={unit === "nap"} onChange={() => setUnit("nap")} />
+              <span><Sun aria-hidden="true" /><b>Sieste</b><small>{duration(property.napMinutes)} en journée</small></span>
+            </label>
+          </fieldset>
         )}
         {!property.bookable && (
-          <p>La réservation en ligne n'est pas encore ouverte. <a href={`tel:${property.phone}`}>Appeler le {property.phone}</a></p>
+          <div className="notice call">
+            <p>La réservation en ligne n'est pas encore ouverte. Appelez l'établissement pour réserver.</p>
+            <a className="button" href={`tel:${property.phone}`}><Phone aria-hidden="true" />{property.phone}</a>
+          </div>
         )}
         {unit === "nap" ? <Naps property={property} /> : <Nights property={property} />}
+        <ul className="promises">
+          <li><Clock aria-hidden="true" /><span><b>Chambre gardée</b>le temps de payer votre acompte</span></li>
+          <li><Smartphone aria-hidden="true" /><span><b>Mobile Money ou Orange Money</b>vous payez depuis votre téléphone</span></li>
+          <li><QrCode aria-hidden="true" /><span><b>Pass QR</b>à montrer en arrivant</span></li>
+        </ul>
       </main>
-    </>
+    </div>
   );
 }
 
@@ -77,46 +98,106 @@ function useAvailability<T>(path: string) {
   return { list: result?.path === path ? result.list : undefined, error, retry: () => setAttempt((n) => n + 1) };
 }
 
+/** Chambres identiques réunies : le client choisit un type de chambre, pas un numéro parmi quinze. */
+function groupRooms<T extends Room>(rooms: T[]): T[][] {
+  const groups = new Map<string, T[]>();
+  for (const room of rooms) {
+    const key = JSON.stringify([room.category.trim().toLowerCase(), room.capacity, room.pricePerNight, room.napPrice, room.depositAmount]);
+    groups.set(key, [...(groups.get(key) ?? []), room]);
+  }
+  return [...groups.values()];
+}
+
+const titleOf = (rooms: Room[]) => {
+  const category = rooms[0]!.category.trim();
+  if (!category) return rooms.length === 1 ? `Chambre ${rooms[0]!.name}` : "Chambre";
+  const name = /chambre|studio|suite|appartement/i.test(category) ? category : `Chambre ${category.toLowerCase()}`;
+  return name[0]!.toUpperCase() + name.slice(1);
+};
+
+function Features({ room }: { room: Room }) {
+  const { fan, air } = comfort(room.category);
+  return (
+    <ul className="features">
+      <li><Users aria-hidden="true" />{plural(room.capacity, "personne")}</li>
+      {fan && <li><Fan aria-hidden="true" />Ventilateur</li>}
+      {air && <li><AirVent aria-hidden="true" />Climatisation</li>}
+      {room.depositAmount > 0 && <li><ShieldCheck aria-hidden="true" />Caution</li>}
+    </ul>
+  );
+}
+
+const Skeleton = () => <div className="offers" aria-hidden="true"><div className="offer skeleton" /><div className="offer skeleton" /></div>;
+
+/** Prochain vendredi, ou aujourd'hui si le week-end a commencé. */
+function weekend(today: string) {
+  const weekDay = new Date(`${today}T00:00:00Z`).getUTCDay();
+  const start = addDays(today, weekDay === 6 ? 0 : (5 - weekDay + 7) % 7);
+  return { checkIn: start, checkOut: addDays(start, weekDay === 6 ? 1 : 2) };
+}
+
 function Nights({ property }: { property: PublicProperty }) {
-  const [dates, setDates] = useState({ checkIn: property.today, checkOut: addDays(property.today, 1) });
-  const [chosen, setChosen] = useState<Room>();
+  const { today } = property;
+  const [dates, setDates] = useState({ checkIn: today, checkOut: addDays(today, 1) });
+  const [chosen, setChosen] = useState<Room[]>();
   const nights = dates.checkIn && dates.checkOut ? nightsBetween(dates.checkIn, dates.checkOut) : 0;
   const query = nights >= 1 && nights <= MAX_ONLINE_NIGHTS ? new URLSearchParams(dates).toString() : "";
   const { list, error, retry } = useAvailability<Room>(query && `/public/properties/${property.slug}/rooms?${query}`);
+  const shortcuts = [
+    ["Ce soir", { checkIn: today, checkOut: addDays(today, 1) }],
+    ["Demain", { checkIn: addDays(today, 1), checkOut: addDays(today, 2) }],
+    ["Ce week-end", weekend(today)],
+  ] as const;
   return (
     <>
+      <div className="when">
+        <div className="shortcuts">
+          {shortcuts.map(([label, value]) => (
+            <button key={label} type="button" aria-pressed={value.checkIn === dates.checkIn && value.checkOut === dates.checkOut}
+              onClick={() => setDates(value)}>{label}</button>
+          ))}
+        </div>
         <div className="row">
-          <Field label="Arrivée" type="date" required value={dates.checkIn} min={property.today} max={addDays(property.today, 365)}
+          <Field label="Arrivée" type="date" required value={dates.checkIn} min={today} max={addDays(today, 365)}
             onChange={({ target: { value } }) => setDates((d) => ({
               checkIn: value, checkOut: value && nights > 0 ? addDays(value, nights) : d.checkOut,
             }))} />
           <Field label="Départ" type="date" required value={dates.checkOut} min={dates.checkIn ? addDays(dates.checkIn, 1) : undefined}
             onChange={({ target: { value } }) => setDates((d) => ({ ...d, checkOut: value }))} />
         </div>
-        {!query && <p className="muted">Le séjour doit durer de 1 à {MAX_ONLINE_NIGHTS} nuits.</p>}
-        <ErrorText>{error}</ErrorText>
-        {error && <button type="button" onClick={retry}>Réessayer</button>}
-        {query && !error && (
-          <h2 aria-live="polite">{!list ? "Recherche des chambres…"
-            : list.length ? `${plural(list.length, "chambre libre", "chambres libres")} pour ${plural(nights, "nuit")}`
-            : "Complet à ces dates. Essayez d'autres jours."}</h2>
-        )}
-        <ul className="rooms">
-          {list?.map((room) => (
-            <li key={room.id}>
+      </div>
+      {!query && <p className="muted">Le séjour doit durer de 1 à {MAX_ONLINE_NIGHTS} nuits.</p>}
+      <ErrorText>{error}</ErrorText>
+      {error && <button type="button" onClick={retry}>Réessayer</button>}
+      {query && !error && (
+        <h2 aria-live="polite">{!list ? "Recherche des chambres…"
+          : list.length ? `${plural(list.length, "chambre libre", "chambres libres")} pour ${plural(nights, "nuit")}`
+          : "Complet à ces dates. Essayez d'autres jours."}</h2>
+      )}
+      {query && !error && !list && <Skeleton />}
+      <div className="offers" key={query}>
+        {groupRooms(list ?? []).map((rooms, i) => {
+          const room = rooms[0]!;
+          return (
+            <article key={room.id} className="offer" style={{ "--i": i } as CSSProperties}>
+              <RoomArt room={room} />
               <div>
-                <strong>Chambre {room.name}</strong>
-                <span>{[room.category, plural(room.capacity, "personne")].filter(Boolean).join(", ")}</span>
-                <span><b>{money(room.pricePerNight * nights, property.currency)}</b>
-                  {nights > 1 && ` (${money(room.pricePerNight, property.currency)} par nuit)`}</span>
+                <h3>{titleOf(rooms)}</h3>
+                <Features room={room} />
+                {rooms.length <= 3 && <p className="few">{rooms.length === 1 ? "Dernière chambre libre" : `Plus que ${rooms.length} chambres libres`}</p>}
+                <div className="price">
+                  <p><strong>{money(room.pricePerNight * nights, property.currency)}</strong>
+                    <small>{nights > 1 ? `${plural(nights, "nuit")} à ${money(room.pricePerNight, property.currency)}` : "la nuit"}</small></p>
+                  {property.bookable && <button type="button" className="primary" aria-label={`Réserver : ${titleOf(rooms)}`}
+                    onClick={() => setChosen(rooms)}>Réserver</button>}
+                </div>
               </div>
-              {property.bookable && <button type="button" className="primary" aria-label={`Réserver la chambre ${room.name}`}
-                onClick={() => setChosen(room)}>Réserver</button>}
-            </li>
-          ))}
-        </ul>
+            </article>
+          );
+        })}
+      </div>
       {chosen && query && (
-        <GuestSheet property={property} room={chosen} price={chosen.pricePerNight * nights} path="holds" body={dates}
+        <GuestSheet property={property} rooms={chosen} price={chosen[0]!.pricePerNight * nights} path="holds" body={dates}
           when={period({ ...dates, startMin: null, endMin: null })}
           onClose={() => {
             setChosen(undefined);
@@ -128,36 +209,55 @@ function Nights({ property }: { property: PublicProperty }) {
 }
 
 function Naps({ property }: { property: PublicProperty }) {
-  const [day, setDay] = useState(property.today);
-  const [chosen, setChosen] = useState<{ room: NapRoom; start: number }>();
+  const { today } = property;
+  const [day, setDay] = useState(today);
+  const [chosen, setChosen] = useState<{ rooms: NapRoom[]; start: number }>();
   const { list, error, retry } = useAvailability<NapRoom>(day && `/public/properties/${property.slug}/naps?day=${day}`);
   const open = list?.filter((room) => room.starts.length > 0);
   return (
     <>
-      <Field label="Jour" type="date" required value={day} min={property.today} max={addDays(property.today, 365)}
-        onChange={(e) => setDay(e.target.value)} />
+      <div className="when">
+        <div className="shortcuts">
+          {[["Aujourd'hui", today], ["Demain", addDays(today, 1)]].map(([label, value]) => (
+            <button key={label} type="button" aria-pressed={day === value} onClick={() => setDay(value!)}>{label}</button>
+          ))}
+        </div>
+        <Field label="Jour" type="date" required value={day} min={today} max={addDays(today, 365)}
+          onChange={(e) => setDay(e.target.value)} />
+      </div>
       <ErrorText>{error}</ErrorText>
       {error && <button type="button" onClick={retry}>Réessayer</button>}
       {day && !error && (
         <h2 aria-live="polite">{!open ? "Recherche des chambres…"
           : open.length ? "Choisissez votre heure d'arrivée" : "Plus de sieste possible ce jour-là. Essayez un autre jour."}</h2>
       )}
-      {open?.map((room) => (
-        <article key={room.id} className="card">
-          <p><strong>Chambre {room.name}</strong>, {money(room.napPrice, property.currency)}
-            {room.category && <><br /><span className="muted">{room.category}</span></>}</p>
-          <div className="times">
-            {room.starts.map((start) => (
-              <button key={start} type="button" disabled={!property.bookable} aria-label={`Chambre ${room.name} à ${toTime(start)}`}
-                onClick={() => setChosen({ room, start })}>{toTime(start)}</button>
-            ))}
-          </div>
-        </article>
-      ))}
+      {day && !error && !open && <Skeleton />}
+      <div className="offers" key={day}>
+        {groupRooms(open ?? []).map((rooms, i) => {
+          const room = rooms[0]!;
+          const starts = [...new Set(rooms.flatMap((r) => r.starts))].sort((a, b) => a - b);
+          return (
+            <article key={room.id} className="offer" style={{ "--i": i } as CSSProperties}>
+              <RoomArt room={room} />
+              <div>
+                <h3>{titleOf(rooms)}</h3>
+                <Features room={room} />
+                <div className="price"><p><strong>{money(room.napPrice, property.currency)}</strong><small>les {duration(property.napMinutes)}</small></p></div>
+                <div className="times">
+                  {starts.map((start) => (
+                    <button key={start} type="button" disabled={!property.bookable} aria-label={`${titleOf(rooms)} à ${toTime(start)}`}
+                      onClick={() => setChosen({ rooms: rooms.filter((r) => r.starts.includes(start)), start })}>{toTime(start)}</button>
+                  ))}
+                </div>
+              </div>
+            </article>
+          );
+        })}
+      </div>
       {chosen && (
-        <GuestSheet property={property} room={chosen.room} price={chosen.room.napPrice} path="nap-holds"
+        <GuestSheet property={property} rooms={chosen.rooms} price={chosen.rooms[0]!.napPrice} path="nap-holds"
           body={{ day, startMin: chosen.start }}
-          when={period({ checkIn: day, checkOut: day, startMin: chosen.start, endMin: chosen.start + property.napMinutes })}
+          when={`${longDate(day)}, de ${toTime(chosen.start)} à ${toTime(chosen.start + property.napMinutes)}`}
           onClose={() => {
             setChosen(undefined);
             retry();
@@ -167,32 +267,51 @@ function Naps({ property }: { property: PublicProperty }) {
   );
 }
 
-function GuestSheet({ property, room, price, when, path, body, onClose }: {
-  property: PublicProperty; room: Room; price: number; when: string; path: string; body: object; onClose: () => void;
+/** Une autre personne a pu prendre la première chambre entre-temps : on essaie les suivantes, identiques. */
+async function holdFirstFree(rooms: Room[], hold: (roomId: string) => Promise<{ token: string }>) {
+  let last: unknown;
+  for (const room of rooms.slice(0, 5)) {
+    try {
+      return await hold(room.id);
+    } catch (cause) {
+      // duplicate_id : un envoi précédent, dont la réponse s'est perdue, a déjà obtenu une chambre suivante.
+      if (!(cause instanceof ApiError && ["room_unavailable", "duplicate_id"].includes(cause.code))) throw cause;
+      last = cause;
+    }
+  }
+  throw last;
+}
+
+function GuestSheet({ property, rooms, price, when, path, body, onClose }: {
+  property: PublicProperty; rooms: Room[]; price: number; when: string; path: string; body: object; onClose: () => void;
 }) {
   const navigate = useNavigate();
   const [id] = useState(() => crypto.randomUUID());
   const { pending, error, run } = useAction();
+  const room = rooms[0]!;
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     void run(async () => {
-      const { token } = await api<{ token: string }>(`/public/properties/${property.slug}/${path}`, "POST", {
-        ...body, id, roomId: room.id, guestName: form.get("name"), guestPhone: form.get("phone"),
-      });
+      const { token } = await holdFirstFree(rooms, (roomId) => api(`/public/properties/${property.slug}/${path}`, "POST", {
+        ...body, id, roomId, guestName: form.get("name"), guestPhone: form.get("phone"),
+      }));
       remember(property.slug, token);
       await navigate(`/sejour/${token}`);
     });
   };
   return (
-    <Sheet title={`Chambre ${room.name}`} onClose={onClose}>
-      <p>{when[0]!.toUpperCase() + when.slice(1)}, <strong>{money(price, property.currency)}</strong></p>
-      {room.depositAmount > 0 && <p className="muted">Caution de {money(room.depositAmount, property.currency)} à remettre à l'arrivée.</p>}
+    <Sheet title={titleOf(rooms)} onClose={onClose}>
+      <ul className="recap">
+        <li><CalendarDays aria-hidden="true" />{when[0]!.toUpperCase() + when.slice(1)}</li>
+        <li><BedDouble aria-hidden="true" /><strong>{money(price, property.currency)}</strong></li>
+        {room.depositAmount > 0 && <li><ShieldCheck aria-hidden="true" />Caution de {money(room.depositAmount, property.currency)} à remettre à l'arrivée</li>}
+      </ul>
       <form onSubmit={submit}>
         <Field label="Votre nom" name="name" autoComplete="name" required maxLength={100} />
         <Field label="Votre téléphone" name="phone" type="tel" autoComplete="tel" required placeholder="6 99 00 00 00" />
         <ErrorText>{error}</ErrorText>
-        <button className="primary" disabled={pending}>{pending ? "Réservation…" : "Continuer vers le paiement"}</button>
+        <button className={pending ? "primary busy" : "primary"} disabled={pending}>{pending ? "Réservation…" : "Continuer vers le paiement"}</button>
         <p className="muted">La chambre est gardée quelques minutes, le temps de payer l'acompte.</p>
       </form>
     </Sheet>
