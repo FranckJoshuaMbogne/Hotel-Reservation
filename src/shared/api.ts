@@ -173,6 +173,8 @@ export interface Booking {
   /** La dernière référence déclarée n'a pas été retrouvée par l'établissement. */
   rejectedReference: string | null;
   reference: string | null;
+  /** Réservation annulée après paiement : ce que devient l'acompte. */
+  refund: "due" | "done" | "kept" | null;
   /** Contenu du QR, signé et de courte durée. null si le séjour n'est pas confirmé ou si le client est parti. */
   pass: string | null;
   arrivalMin: number | null;

@@ -37,7 +37,7 @@ export async function listToHandle(db: D1Database, propertyId: string): Promise<
          SELECT p.id, p.status, p.operator, p.reference, p.amount, p.received_amount AS receivedAmount,
            (SELECT COALESCE(SUM(amount), 0) FROM refunds WHERE payment_id = p.id) AS refundedAmount,
            p.declared_at AS declaredAt, r.name AS roomName, s.start_min AS startMin, s.end_min AS endMin, s.check_in AS checkIn, s.check_out AS checkOut,
-           s.guest_name AS guestName, s.guest_phone AS guestPhone, s.status IN ('expired', 'cancelled') AS roomLost
+           s.guest_name AS guestName, s.guest_phone AS guestPhone, s.status IN ('expired', 'cancelled') AND NOT s.advance_kept AS roomLost
          FROM payments p JOIN stays s ON s.id = p.stay_id JOIN rooms r ON r.id = s.room_id
          WHERE p.property_id = ? AND p.status IN ('declared', 'confirmed')
        ) WHERE status = 'declared' OR (roomLost AND refundedAmount < receivedAmount)
@@ -206,7 +206,7 @@ export async function recordRefund(
     const { meta } = await db
       .prepare(
         `INSERT INTO refunds (id, payment_id, amount, reason, reference, created_by, created_at)
-         SELECT ?, id, ?, 'room_lost', ?, ?, ? FROM payments WHERE id = ? AND property_id = ?`,
+         SELECT ?, id, ?, (SELECT CASE status WHEN 'cancelled' THEN 'cancelled' ELSE 'room_lost' END FROM stays WHERE id = payments.stay_id), ?, ?, ? FROM payments WHERE id = ? AND property_id = ?`,
       )
       .bind(input.id, input.amount, input.reference || null, userId, Date.now(), paymentId, propertyId)
       .run();

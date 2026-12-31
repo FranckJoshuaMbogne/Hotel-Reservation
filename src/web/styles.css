@@ -56,7 +56,7 @@ button, .button {
   cursor: pointer;
   touch-action: manipulation;
 }
-.button { display: grid; place-items: center; text-decoration: none; }
+.button { display: grid; place-items: center; text-align: center; line-height: 1.2; text-decoration: none; }
 button:disabled { opacity: 0.55; cursor: default; }
 .primary { min-height: 50px; border-color: var(--brand); background: var(--brand); color: #fff; }
 .danger { border-color: var(--danger); background: var(--danger); color: #fff; }
@@ -292,4 +292,16 @@ textarea { width: 100%; padding: 10px 12px; border: 1px solid #8ea19f; border-ra
   .home .steps { grid-template-columns: 1fr 1fr; gap: 32px 48px; }
   .home dl { grid-template-columns: 220px minmax(0, 1fr); }
   .home dd { padding: 14px 0; border-top: 1px solid var(--line); }
+}
+
+.widget-help { display: grid; gap: 12px; }
+pre { margin: 0; padding: 12px; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); font-size: 0.8rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.poster { display: grid; justify-items: center; gap: 14px; padding: 28px 20px; border-top: 10px solid var(--accent); border-radius: 14px; background: #fff; text-align: center; }
+.poster .logo { width: 120px; height: 96px; }
+.poster p { font-size: 1.2rem; }
+.poster small { overflow-wrap: anywhere; }
+@media print {
+  .top, .tabs, main > .button, main > button { display: none; }
+  .poster { padding-top: 60px; }
+  .poster .qr { width: 110mm; }
 }

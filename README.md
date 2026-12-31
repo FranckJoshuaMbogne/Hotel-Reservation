@@ -10,8 +10,10 @@ Réservation de chambres pour hôtels, motels et meublés, pensée d'abord pour 
 - **Sprint 3 :** sieste de quelques heures, au comptoir et en ligne, avec des horaires réglables.
 - **Sprint 4 :** pass QR signé, scan à la réception, arrivée et départ, état des chambres (prête, occupée, à nettoyer),
   alertes dans le tableau de bord, Wi-Fi et règles affichés au client arrivé.
+- **Sprint 5 :** module de réservation à coller sur un site (`/widget.js`), affiche avec QR, annulation d'une
+  réservation payée par le gérant.
 
-Il manque encore les alertes par e-mail, la prolongation par le client, la réinitialisation du mot de passe et l'invitation de collègues.
+Il manque encore l'abonnement (volontairement laissé de côté), les alertes par e-mail, la prolongation par le client, la réinitialisation du mot de passe et l'invitation de collègues.
 
 ## Développer
 
@@ -47,6 +49,8 @@ Les types et validations communs sont dans `src/shared`.
   qu'une fois de « confirmé » à « arrivé ».
 - **État des chambres.** Des déclencheurs le font suivre l'arrivée et le départ du client. Seul le passage entre « à
   nettoyer » et « prête » se fait à la main.
+- **Widget.** `public/widget.js` transforme un lien en choix de dates, puis ouvre notre page dans un nouvel onglet. Le client
+  ne paie donc jamais dans la page d'un autre site.
 - **Charte.** Les couleurs et le logo d'un établissement sont dans `properties` (`brand_color`, `accent_color`,
   `logo_path`). Celle de Nid Hotel s'applique avec `seeds/nid-hotel.sql`.
 
