@@ -1,12 +1,14 @@
 import { Hono } from "hono";
 import { type Booking, MAX_ONLINE_NIGHTS, type PublicProperty, type Room, ussdFor } from "../shared/api";
-import { declarePaymentSchema, holdSchema, napHoldSchema } from "../shared/schemas";
+import { arrivalTimeSchema, declarePaymentSchema, holdSchema, napHoldSchema } from "../shared/schemas";
 import { addDays, isDate, nightsBetween, todayIn } from "../shared/dates";
 import { limit } from "./auth";
 import { randomToken } from "./crypto";
-import type { AppEnv } from "./env";
+import { readStayInfo } from "./desk";
+import type { AppEnv, Env } from "./env";
 import { HttpError, isUniqueViolation, readBody } from "./http";
-import { listNapRooms, napEnd } from "./naps";
+import { listNapRooms, napEnd, readSchedule } from "./naps";
+import { signPass } from "./passes";
 import { declarePayment, readPaymentSettings } from "./payments";
 import { claimNights, conflictError, expireHolds, isRoomTaken } from "./stays";
 
@@ -55,6 +57,7 @@ interface BookingRow {
   checkIn: string; checkOut: string; startMin: number | null; endMin: number | null;
   guestName: string; guestPhone: string; totalAmount: number;
   advanceAmount: number; status: string; holdExpiresAt: number | null; timezone: string; currency: string;
+  arrivalMin: number | null;
 }
 
 async function findBooking(db: D1Database, token: string): Promise<BookingRow> {
@@ -63,7 +66,8 @@ async function findBooking(db: D1Database, token: string): Promise<BookingRow> {
       `SELECT s.id, s.property_id AS propertyId, s.room_id AS roomId, p.slug, p.timezone, p.currency,
          r.name AS roomName, r.deposit_amount AS depositAmount, s.check_in AS checkIn, s.check_out AS checkOut,
          s.start_min AS startMin, s.end_min AS endMin, s.guest_name AS guestName, s.guest_phone AS guestPhone, s.total_amount AS totalAmount,
-         s.advance_amount AS advanceAmount, s.status, s.hold_expires_at AS holdExpiresAt
+         s.advance_amount AS advanceAmount, s.status, s.hold_expires_at AS holdExpiresAt,
+         s.arrival_min AS arrivalMin
        FROM stays s JOIN rooms r ON r.id = s.room_id JOIN properties p ON p.id = s.property_id
        WHERE s.access_token = ?`,
     )
@@ -73,14 +77,16 @@ async function findBooking(db: D1Database, token: string): Promise<BookingRow> {
   return row;
 }
 
-async function toBooking(db: D1Database, row: BookingRow): Promise<Booking> {
-  const [property, settings, payment] = await Promise.all([
+async function toBooking({ DB: db, PASSWORD_PEPPER }: Env, row: BookingRow): Promise<Booking> {
+  const [property, settings, payment, schedule, info] = await Promise.all([
     findProperty(db, row.slug),
     readPaymentSettings(db, row.propertyId),
     db
       .prepare("SELECT status, reference FROM payments WHERE stay_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1")
       .bind(row.id)
       .first<{ status: string; reference: string }>(),
+    readSchedule(db, row.propertyId),
+    row.status === "checked_in" ? readStayInfo(db, row.propertyId) : null,
   ]);
   const expiresInMs = row.status === "hold" ? Math.max(0, (row.holdExpiresAt ?? 0) - Date.now()) : 0;
   const paid = payment?.status === "declared" || payment?.status === "confirmed";
@@ -89,6 +95,8 @@ async function toBooking(db: D1Database, row: BookingRow): Promise<Booking> {
     expired: paid ? "late" : "expired",
     verifying: "verifying",
     cancelled: "cancelled",
+    checked_in: "arrived",
+    checked_out: "left",
   };
   return {
     property: toPublic(property),
@@ -98,6 +106,8 @@ async function toBooking(db: D1Database, row: BookingRow): Promise<Booking> {
     expiresInMs,
     reference: paid ? payment.reference : null,
     rejectedReference: payment?.status === "rejected" ? payment.reference : null,
+    pass: row.status === "confirmed" || row.status === "checked_in" ? await signPass(PASSWORD_PEPPER, row.id) : null,
+    arrivalMin: row.arrivalMin, checkInMin: schedule.checkInMin, checkOutMin: schedule.checkOutMin, info,
     channels: settings.channels.map((c) => ({
       operator: c.operator, merchantName: c.merchantName, code: ussdFor(c.ussdCode, row.advanceAmount),
     })),
@@ -226,13 +236,25 @@ export const publicBooking = new Hono<AppEnv>()
     return c.json({ token }, created ? 201 : 200);
   })
   .get("/bookings/:token", async (c) =>
-    c.json(await toBooking(c.env.DB, await findBooking(c.env.DB, c.req.param("token")))))
+    c.json(await toBooking(c.env, await findBooking(c.env.DB, c.req.param("token")))))
   .post("/bookings/:token/payment", async (c) => {
     const input = await readBody(c, declarePaymentSchema);
     const token = c.req.param("token");
     await limit(c, "declare", token);
     await declarePayment(c.env.DB, await findBooking(c.env.DB, token), input.operator, input.reference);
-    return c.json(await toBooking(c.env.DB, await findBooking(c.env.DB, token)));
+    return c.json(await toBooking(c.env, await findBooking(c.env.DB, token)));
+  })
+  .post("/bookings/:token/arrival-time", async (c) => {
+    const { arrivalMin } = await readBody(c, arrivalTimeSchema);
+    const token = c.req.param("token");
+    const { meta } = await c.env.DB
+      .prepare(
+        "UPDATE stays SET arrival_min = ?, updated_at = ? WHERE access_token = ? AND status = 'confirmed' AND unit = 'night'",
+      )
+      .bind(arrivalMin, Date.now(), token)
+      .run();
+    if (!meta.changes) throw new HttpError(409, "not_editable", "L'heure d'arrivée ne peut plus être changée.");
+    return c.json(await toBooking(c.env, await findBooking(c.env.DB, token)));
   })
   .post("/bookings/:token/cancel", async (c) => {
     const { meta } = await c.env.DB

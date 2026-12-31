@@ -1,5 +1,5 @@
 import type { Stay } from "../shared/api";
-import { toTime } from "../shared/dates";
+import { minutesIn, todayIn, toTime } from "../shared/dates";
 
 const utc = (options: Intl.DateTimeFormatOptions) => {
   const format = new Intl.DateTimeFormat("fr-FR", { ...options, timeZone: "UTC" });
@@ -34,6 +34,13 @@ export function period(stay: { checkIn: string; checkOut: string; startMin: numb
   return stay.startMin !== null && stay.endMin !== null
     ? `le ${shortDate(stay.checkIn)} de ${toTime(stay.startMin)} à ${toTime(stay.endMin)}`
     : `du ${shortDate(stay.checkIn)} au ${shortDate(stay.checkOut)}`;
+}
+
+/** « à 14:05 » le jour même, « le 2 janv. à 14:05 » sinon. */
+export function clock(instant: number, timezone: string) {
+  const time = `à ${toTime(minutesIn(timezone, instant))}`;
+  const date = todayIn(timezone, instant);
+  return date === todayIn(timezone) ? time : `le ${shortDate(date)} ${time}`;
 }
 
 /** 120 donne « 2 h », 150 donne « 2 h 30 ». */

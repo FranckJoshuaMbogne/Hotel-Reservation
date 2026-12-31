@@ -4,7 +4,7 @@ import { api } from "../api";
 import { ErrorText, Field } from "../components/ui";
 import { useAction } from "../hooks";
 
-export function AuthPage({ mode, onSignedIn }: { mode: "login" | "signup"; onSignedIn: () => Promise<void> }) {
+export function AuthPage({ mode, forPass, onSignedIn }: { mode: "login" | "signup"; forPass?: boolean; onSignedIn: () => Promise<void> }) {
   const navigate = useNavigate();
   const { pending, error, run } = useAction();
   const signup = mode === "signup";
@@ -14,12 +14,14 @@ export function AuthPage({ mode, onSignedIn }: { mode: "login" | "signup"; onSig
     void run(async () => {
       await api(`/auth/${mode}`, "POST", values);
       await onSignedIn();
-      await navigate("/");
+      // Ouverte depuis un pass, la page reste sur ce pass une fois connecté.
+      if (!location.pathname.startsWith("/passe/")) await navigate("/");
     });
   };
   return (
     <main className="narrow">
-      <h1>{signup ? "Vos chambres, à jour depuis votre téléphone" : "Bon retour"}</h1>
+      <h1>{signup ? "Vos chambres, à jour depuis votre téléphone" : forPass ? "Pass de séjour" : "Bon retour"}</h1>
+      {forPass && <p className="lead">Client : montrez ce QR à la réception, il n'y a rien d'autre à faire. Réception : connectez-vous pour enregistrer l'arrivée.</p>}
       {signup && <p className="lead">Fini les chambres vendues deux fois. Gratuit pendant 6 mois.</p>}
       <form onSubmit={submit}>
         {signup && (
@@ -36,10 +38,10 @@ export function AuthPage({ mode, onSignedIn }: { mode: "login" | "signup"; onSig
           {pending ? "Un instant…" : signup ? "Créer mon compte" : "Se connecter"}
         </button>
       </form>
-      <p className="switch">
+      {!forPass && <p className="switch">
         {signup ? <>Déjà inscrit ? <Link to="/connexion">Se connecter</Link></>
           : <>Pas encore de compte ? <Link to="/inscription">Créer un compte</Link></>}
-      </p>
+      </p>}
     </main>
   );
 }

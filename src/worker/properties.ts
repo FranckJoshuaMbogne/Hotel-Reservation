@@ -1,16 +1,19 @@
 import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
-import type { Calendar, PaymentsToHandle, PaymentSettings, Property, Role, Room } from "../shared/api";
-import { confirmPaymentSchema, createRoomsSchema, createStaySchema, napStaySchema, paymentSettingsSchema, propertySchema, refundSchema, rejectPaymentSchema, scheduleSchema, updateRoomSchema, updateStaySchema } from "../shared/schemas";
+import type { Calendar, PaymentsToHandle, PaymentSettings, Property, Role, ManagedRoom, StayInfo } from "../shared/api";
+import { arrivalSchema, confirmPaymentSchema, createRoomsSchema, createStaySchema, departureSchema, napStaySchema, paymentSettingsSchema, propertySchema, refundSchema, rejectPaymentSchema, roomStatusSchema, scheduleSchema, stayInfoSchema, updateRoomSchema, updateStaySchema } from "../shared/schemas";
 import { addDays, isDate, todayIn } from "../shared/dates";
 import { PROPERTY_COLUMNS, requireUser } from "./auth";
+import { arrive, depart, findVisit, readDesk, readStayInfo, saveStayInfo, setRoomStatus } from "./desk";
 import type { AppEnv } from "./env";
 import { HttpError, isUniqueViolation, readBody } from "./http";
 import { confirmPayment, listToHandle, readPaymentSettings, recordRefund, rejectPayment, savePaymentSettings } from "./payments";
+import { readPass } from "./passes";
 import { createNap, readSchedule, saveSchedule } from "./naps";
 import { cancelStay, createStay, listStays, updateStay } from "./stays";
 
-const ROOM_COLUMNS = `id, name, category, capacity, price_per_night AS pricePerNight, deposit_amount AS depositAmount, nap_price AS napPrice`;
+const ROOM_COLUMNS = `id, name, category, capacity, price_per_night AS pricePerNight, deposit_amount AS depositAmount, nap_price AS napPrice,
+  housekeeping_status AS status`;
 
 const slugify = (name: string) =>
   name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) ||
@@ -135,7 +138,7 @@ export const properties = new Hono<AppEnv>()
     const now = Date.now();
     const { meta } = await c.env.DB
       .prepare(
-        `UPDATE rooms SET active = 0 WHERE id = ? AND property_id = ? AND active = 1
+        `UPDATE rooms SET active = 0 WHERE id = ? AND property_id = ? AND active = 1 AND housekeeping_status <> 'occupied'
            AND NOT EXISTS (
              SELECT 1 FROM room_nights n JOIN stays s ON s.id = n.stay_id
              WHERE n.room_id = rooms.id AND n.night >= ? AND (s.status <> 'hold' OR s.hold_expires_at > ?))
@@ -167,7 +170,7 @@ export const properties = new Hono<AppEnv>()
       c.env.DB
         .prepare(`SELECT ${ROOM_COLUMNS} FROM rooms WHERE property_id = ? AND active = 1`)
         .bind(property.id)
-        .all<Room>(),
+        .all<ManagedRoom>(),
       listStays(c.env.DB, property.id, from, addDays(from, days)),
       readSchedule(c.env.DB, property.id),
     ]);
@@ -197,6 +200,32 @@ export const properties = new Hono<AppEnv>()
   })
   .post("/:propertyId/stays/:stayId/cancel", async (c) => {
     await cancelStay(c.env.DB, c.get("property"), c.req.param("stayId"));
+    return c.json({ ok: true });
+  })
+  .get("/:propertyId/desk", async (c) => c.json(await readDesk(c.env.DB, c.get("property"))))
+  .get("/:propertyId/passes/:pass", async (c) => {
+    const stayId = await readPass(c.env.PASSWORD_PEPPER, c.req.param("pass"));
+    return c.json(await findVisit(c.env.DB, c.get("property").id, stayId));
+  })
+  .get("/:propertyId/stays/:stayId", async (c) =>
+    c.json(await findVisit(c.env.DB, c.get("property").id, c.req.param("stayId"))))
+  .post("/:propertyId/stays/:stayId/arrival", async (c) => {
+    const input = await readBody(c, arrivalSchema);
+    return c.json(await arrive(c.env.DB, c.get("property"), c.get("user").id, c.req.param("stayId"), input));
+  })
+  .post("/:propertyId/stays/:stayId/departure", async (c) => {
+    const input = await readBody(c, departureSchema);
+    return c.json(await depart(c.env.DB, c.get("property"), c.get("user").id, c.req.param("stayId"), input));
+  })
+  .put("/:propertyId/rooms/:roomId/status", async (c) => {
+    const { status } = await readBody(c, roomStatusSchema);
+    await setRoomStatus(c.env.DB, c.get("property").id, c.req.param("roomId"), status);
+    return c.json({ ok: true });
+  })
+  .get("/:propertyId/stay-info", async (c) =>
+    c.json<StayInfo>(await readStayInfo(c.env.DB, c.get("property").id)))
+  .put("/:propertyId/stay-info", requireManager, async (c) => {
+    await saveStayInfo(c.env.DB, c.get("property").id, await readBody(c, stayInfoSchema));
     return c.json({ ok: true });
   })
   .get("/:propertyId/payment-settings", async (c) =>
