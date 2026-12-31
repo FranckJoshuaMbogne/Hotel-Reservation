@@ -1,0 +1,3 @@
+# Copier ce fichier en .dev.vars pour le développement local.
+# En production : npx wrangler secret put PASSWORD_PEPPER
+PASSWORD_PEPPER=remplacer-par-une-longue-valeur-aleatoire

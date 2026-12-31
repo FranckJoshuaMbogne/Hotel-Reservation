@@ -1,0 +1,186 @@
+import { Hono } from "hono";
+import { createMiddleware } from "hono/factory";
+import {
+  type Calendar, createRoomsSchema, createStaySchema, type Property, propertySchema, type Role, type Room,
+  updateRoomSchema, updateStaySchema,
+} from "../shared/api";
+import { addDays, isDate, todayIn } from "../shared/dates";
+import { PROPERTY_COLUMNS, requireUser } from "./auth";
+import type { AppEnv } from "./env";
+import { HttpError, isUniqueViolation, readBody } from "./http";
+import { cancelStay, createStay, listStays, updateStay } from "./stays";
+
+const ROOM_COLUMNS = `id, name, category, capacity, price_per_night AS pricePerNight, deposit_amount AS depositAmount`;
+
+const slugify = (name: string) =>
+  name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) ||
+  "etablissement";
+
+/** Charge l'établissement seulement si l'utilisateur en est membre. Sinon 404, sans révéler qu'il existe. */
+const requireProperty = createMiddleware<AppEnv>(async (c, next) => {
+  const row = await c.env.DB
+    .prepare(
+      `SELECT ${PROPERTY_COLUMNS}, m.role FROM properties p
+       JOIN memberships m ON m.organization_id = p.organization_id WHERE p.id = ? AND m.user_id = ?`,
+    )
+    .bind(c.req.param("propertyId"), c.get("user").id)
+    .first<Property & { role: Role }>();
+  if (!row) throw new HttpError(404, "property_not_found", "Établissement introuvable.");
+  const { role, ...property } = row;
+  c.set("property", property);
+  c.set("role", role);
+  await next();
+});
+
+/** La réception gère les séjours ; tarifs, chambres et fiche restent au propriétaire ou au gérant. */
+const requireManager = createMiddleware<AppEnv>(async (c, next) => {
+  if (c.get("role") === "receptionist") {
+    throw new HttpError(403, "forbidden", "Seul le gérant peut faire cette modification.");
+  }
+  await next();
+});
+
+const duplicateRoom = () => new HttpError(409, "room_name_taken", "Une chambre porte déjà ce nom.");
+
+export const properties = new Hono<AppEnv>()
+  .use(requireUser)
+  .post("/", async (c) => {
+    const input = await readBody(c, propertySchema);
+    const membership = await c.env.DB
+      .prepare(
+        `SELECT m.organization_id AS orgId, m.role FROM memberships m JOIN organizations o ON o.id = m.organization_id
+         WHERE m.user_id = ? ORDER BY o.created_at LIMIT 1`,
+      )
+      .bind(c.get("user").id)
+      .first<{ orgId: string; role: Role }>();
+    if (membership?.role !== "owner") {
+      throw new HttpError(403, "forbidden", "Seul le propriétaire peut ajouter un établissement.");
+    }
+    const id = crypto.randomUUID();
+    const base = slugify(input.name);
+    const insert = (slug: string) =>
+      c.env.DB
+        .prepare(
+          `INSERT INTO properties (id, organization_id, slug, name, type, city, district, phone, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(id, membership.orgId, slug, input.name, input.type, input.city, input.district, input.phone, Date.now())
+        .run();
+    try {
+      await insert(base);
+    } catch (error) {
+      if (!isUniqueViolation(error, "properties.slug")) throw error;
+      await insert(`${base}-${id.slice(0, 6)}`);
+    }
+    return c.json({ id }, 201);
+  })
+  .use("/:propertyId/*", requireProperty)
+  .patch("/:propertyId/details", requireManager, async (c) => {
+    const input = await readBody(c, propertySchema);
+    // Le slug ne change pas : les liens déjà partagés doivent continuer à fonctionner.
+    await c.env.DB
+      .prepare("UPDATE properties SET name = ?, type = ?, city = ?, district = ?, phone = ? WHERE id = ?")
+      .bind(input.name, input.type, input.city, input.district, input.phone, c.get("property").id)
+      .run();
+    return c.json({ ok: true });
+  })
+  .post("/:propertyId/rooms", requireManager, async (c) => {
+    const input = await readBody(c, createRoomsSchema);
+    const now = Date.now();
+    try {
+      await c.env.DB.batch(
+        input.names.map((name) =>
+          c.env.DB
+            .prepare(
+              `INSERT INTO rooms (id, property_id, name, category, capacity, price_per_night, deposit_amount, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            )
+            .bind(
+              crypto.randomUUID(), c.get("property").id, name, input.category, input.capacity,
+              input.pricePerNight, input.depositAmount, now,
+            ),
+        ),
+      );
+    } catch (error) {
+      if (isUniqueViolation(error, "rooms")) throw duplicateRoom();
+      throw error;
+    }
+    return c.json({ ok: true }, 201);
+  })
+  .patch("/:propertyId/rooms/:roomId", requireManager, async (c) => {
+    const input = await readBody(c, updateRoomSchema);
+    try {
+      const { meta } = await c.env.DB
+        .prepare(
+          `UPDATE rooms SET name = ?, category = ?, capacity = ?, price_per_night = ?, deposit_amount = ?
+           WHERE id = ? AND property_id = ? AND active = 1`,
+        )
+        .bind(
+          input.name, input.category, input.capacity, input.pricePerNight, input.depositAmount,
+          c.req.param("roomId"), c.get("property").id,
+        )
+        .run();
+      if (!meta.changes) throw new HttpError(404, "room_not_found", "Chambre introuvable.");
+    } catch (error) {
+      if (isUniqueViolation(error, "rooms")) throw duplicateRoom();
+      throw error;
+    }
+    return c.json({ ok: true });
+  })
+  // Retrait logique : l'historique des séjours et des paiements reste consultable.
+  .delete("/:propertyId/rooms/:roomId", requireManager, async (c) => {
+    const property = c.get("property");
+    const roomId = c.req.param("roomId");
+    const { meta } = await c.env.DB
+      .prepare(
+        `UPDATE rooms SET active = 0 WHERE id = ? AND property_id = ? AND active = 1
+           AND NOT EXISTS (
+             SELECT 1 FROM room_nights n JOIN stays s ON s.id = n.stay_id
+             WHERE n.room_id = rooms.id AND n.night >= ? AND (s.status <> 'hold' OR s.hold_expires_at > ?))`,
+      )
+      .bind(roomId, property.id, todayIn(property.timezone), Date.now())
+      .run();
+    if (!meta.changes) {
+      const exists = await c.env.DB
+        .prepare("SELECT 1 FROM rooms WHERE id = ? AND property_id = ? AND active = 1")
+        .bind(roomId, property.id)
+        .first();
+      if (!exists) throw new HttpError(404, "room_not_found", "Chambre introuvable.");
+      throw new HttpError(409, "room_in_use", "Des séjours sont en cours ou à venir dans cette chambre. Annulez-les d'abord.");
+    }
+    return c.json({ ok: true });
+  })
+  .get("/:propertyId/calendar", async (c) => {
+    const property = c.get("property");
+    const today = todayIn(property.timezone);
+    const from = c.req.query("from") ?? today;
+    const days = Number(c.req.query("days") ?? 14);
+    if (!isDate(from) || !Number.isInteger(days) || days < 1 || days > 62) {
+      throw new HttpError(400, "invalid_range", "Période invalide.");
+    }
+    const [rooms, stays] = await Promise.all([
+      c.env.DB
+        .prepare(`SELECT ${ROOM_COLUMNS} FROM rooms WHERE property_id = ? AND active = 1`)
+        .bind(property.id)
+        .all<Room>(),
+      listStays(c.env.DB, property.id, from, addDays(from, days)),
+    ]);
+    const byName = new Intl.Collator("fr", { numeric: true });
+    return c.json<Calendar>({
+      today, from, days, stays,
+      rooms: rooms.results.sort((a, b) => byName.compare(a.name, b.name)),
+    });
+  })
+  .post("/:propertyId/stays", async (c) => {
+    const input = await readBody(c, createStaySchema);
+    const { stay, created } = await createStay(c.env.DB, c.get("property"), c.get("user").id, input);
+    return c.json(stay, created ? 201 : 200);
+  })
+  .patch("/:propertyId/stays/:stayId", async (c) => {
+    const input = await readBody(c, updateStaySchema);
+    return c.json(await updateStay(c.env.DB, c.get("property"), c.req.param("stayId"), input));
+  })
+  .post("/:propertyId/stays/:stayId/cancel", async (c) => {
+    await cancelStay(c.env.DB, c.get("property"), c.req.param("stayId"));
+    return c.json({ ok: true });
+  });

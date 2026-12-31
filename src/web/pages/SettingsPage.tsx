@@ -1,0 +1,54 @@
+import { useState } from "react";
+import { api } from "../api";
+import { PropertyForm } from "../components/PropertyForm";
+import { ErrorText, Sheet } from "../components/ui";
+import { useAction } from "../hooks";
+import { useSession } from "../session";
+
+export function SettingsPage({ onSignedOut }: { onSignedOut: () => void }) {
+  const { me, property, canManage, reload, selectProperty } = useSession();
+  const [adding, setAdding] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const { pending, error, run } = useAction();
+  const trialEnd = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long" }).format(me.trialEndsAt);
+  return (
+    <main>
+      <h1>Réglages</h1>
+      <p className="lead">Période gratuite jusqu'au {trialEnd}.</p>
+      {canManage && (
+        <section>
+          <h2>{property.name}</h2>
+          <PropertyForm key={property.id} initial={property} submitLabel="Enregistrer" onSubmit={async (values) => {
+            setSaved(false);
+            await api(`/properties/${property.id}/details`, "PATCH", values);
+            await reload();
+            setSaved(true);
+          }} />
+          <p role="status" className="muted">{saved && "Modifications enregistrées."}</p>
+        </section>
+      )}
+      {me.role === "owner" && (
+        <button type="button" onClick={() => setAdding(true)}>Ajouter un autre établissement</button>
+      )}
+      <section>
+        <h2>Compte</h2>
+        <p>{me.user.name}<br /><span className="muted">{me.user.email}</span></p>
+        <ErrorText>{error}</ErrorText>
+        <button type="button" disabled={pending} onClick={() => void run(async () => {
+          await api("/auth/logout", "POST");
+          onSignedOut();
+        })}>Se déconnecter</button>
+      </section>
+      {adding && (
+        <Sheet title="Nouvel établissement" onClose={() => setAdding(false)}>
+          <PropertyForm submitLabel="Créer l'établissement" onSubmit={async (values) => {
+            const { id } = await api<{ id: string }>("/properties", "POST", values);
+            await reload();
+            selectProperty(id);
+            setAdding(false);
+          }} />
+        </Sheet>
+      )}
+    </main>
+  );
+}
