@@ -42,11 +42,11 @@ Les types et validations communs sont dans `src/shared`.
 ## Mettre en ligne sur Cloudflare
 
 1. `npx wrangler login`
-2. `npx wrangler d1 create hotel-reservation`, puis copier l'identifiant affiché dans `wrangler.jsonc`.
+2. La base D1 existe déjà ; son identifiant est dans `wrangler.jsonc`.
 3. `npm run db:migrate:remote`
 4. `npm run deploy`
-5. `npx wrangler secret put PASSWORD_PEPPER`, avec une longue valeur aléatoire. Conservez-la en lieu sûr :
-   si elle change, plus aucun mot de passe ne fonctionne. Tant qu'elle manque, l'inscription échoue.
+5. Le secret `PASSWORD_PEPPER` se crée une seule fois, avec le Worker. Ne le remplacez pas ensuite et ne supprimez pas le
+   Worker : plus aucun mot de passe existant ne fonctionnerait.
 
 L'offre gratuite limite chaque requête à 10 ms de calcul. Le chiffrement des mots de passe peut dépasser cette
 limite : testez la connexion juste après la première mise en ligne.

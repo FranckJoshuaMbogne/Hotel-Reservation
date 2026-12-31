@@ -9,6 +9,12 @@ export const OPERATORS = ["mtn", "orange"] as const;
 export type Operator = (typeof OPERATORS)[number];
 export const OPERATOR_NAMES: Record<Operator, string> = { mtn: "MTN Mobile Money", orange: "Orange Money" };
 
+/**
+ * Début du code de paiement marchand au Cameroun, modifiable par l'établissement.
+ * Orange : #150*47# est publié par Orange Cameroun. MTN : usage courant, sans source officielle trouvée.
+ */
+export const USSD_PREFIXES: Record<Operator, string> = { mtn: "*126*4*", orange: "#150*47*" };
+
 /** Remplace {montant} dans le code marchand saisi par l'établissement. */
 export const ussdFor = (template: string, amount: number) => template.replaceAll("{montant}", String(amount));
 

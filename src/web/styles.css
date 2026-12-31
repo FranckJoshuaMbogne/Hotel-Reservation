@@ -235,3 +235,5 @@ main.guest { max-width: 560px; padding-bottom: 48px; }
 .countdown strong { font-variant-numeric: tabular-nums; }
 dl { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 0; }
 dd { margin: 0; font-weight: 600; text-align: right; }
+input:disabled { background: var(--ground); color: var(--muted); }
+summary { min-height: 44px; display: list-item; align-content: center; cursor: pointer; }

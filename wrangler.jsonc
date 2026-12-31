@@ -13,8 +13,7 @@
     {
       "binding": "DB",
       "database_name": "hotel-reservation",
-      // À remplacer par l'identifiant affiché par `npx wrangler d1 create hotel-reservation`.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "6b95d2a9-862f-48fd-acc7-3b835961ea8a",
       "migrations_dir": "migrations"
     }
   ],
