@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { MAX_NIGHTS, MAX_ONLINE_NIGHTS, MAX_ROOMS_PER_REQUEST, OPERATORS, ussdFor } from "./api";
 import { isDate, nightsBetween } from "./dates";
 
