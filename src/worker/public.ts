@@ -1,19 +1,20 @@
 import { Hono } from "hono";
 import { type Booking, MAX_ONLINE_NIGHTS, type PublicProperty, type Room, ussdFor } from "../shared/api";
-import { declarePaymentSchema, holdSchema } from "../shared/schemas";
+import { declarePaymentSchema, holdSchema, napHoldSchema } from "../shared/schemas";
 import { addDays, isDate, nightsBetween, todayIn } from "../shared/dates";
 import { limit } from "./auth";
 import { randomToken } from "./crypto";
 import type { AppEnv } from "./env";
 import { HttpError, isUniqueViolation, readBody } from "./http";
+import { listNapRooms, napEnd } from "./naps";
 import { declarePayment, readPaymentSettings } from "./payments";
-import { claimNights, conflictError, expireHolds } from "./stays";
+import { claimNights, conflictError, expireHolds, isRoomTaken } from "./stays";
 
 /** Blocages impayés simultanés pour un même numéro : empêche de geler tout un hôtel sans payer. */
 const MAX_HOLDS_PER_PHONE = 2;
 
-type PropertyRow = Omit<PublicProperty, "today" | "bookable"> & {
-  id: string; timezone: string; holdMinutes: number; advancePercent: number; channelCount: number;
+type PropertyRow = Omit<PublicProperty, "today" | "bookable" | "naps"> & {
+  id: string; timezone: string; holdMinutes: number; advancePercent: number; channelCount: number; napRooms: number;
 };
 
 async function findProperty(db: D1Database, slug: string): Promise<PropertyRow> {
@@ -22,6 +23,8 @@ async function findProperty(db: D1Database, slug: string): Promise<PropertyRow> 
       `SELECT id, slug, name, type, city, district, phone, currency, timezone, hold_minutes AS holdMinutes,
          advance_percent AS advancePercent, brand_color AS brandColor, accent_color AS accentColor,
          logo_path AS logoPath,
+         nap_minutes AS napMinutes,
+         (SELECT COUNT(*) FROM rooms WHERE property_id = properties.id AND active = 1 AND nap_price > 0) AS napRooms,
          (SELECT COUNT(*) FROM payment_channels WHERE property_id = properties.id AND active = 1) AS channelCount
        FROM properties WHERE slug = ?`,
     )
@@ -34,7 +37,7 @@ async function findProperty(db: D1Database, slug: string): Promise<PropertyRow> 
 const toPublic = (p: PropertyRow): PublicProperty => ({
   slug: p.slug, name: p.name, type: p.type, city: p.city, district: p.district, phone: p.phone, currency: p.currency,
   brandColor: p.brandColor, accentColor: p.accentColor, logoPath: p.logoPath,
-  today: todayIn(p.timezone), bookable: p.channelCount > 0,
+  today: todayIn(p.timezone), naps: p.napRooms > 0, napMinutes: p.napMinutes, bookable: p.channelCount > 0,
 });
 
 /** Acompte arrondi à la centaine supérieure, plus simple à saisir sur un téléphone. */
@@ -49,7 +52,8 @@ function assertDates(property: PropertyRow, checkIn: string) {
 
 interface BookingRow {
   id: string; propertyId: string; roomId: string; slug: string; roomName: string; depositAmount: number;
-  checkIn: string; checkOut: string; guestName: string; guestPhone: string; totalAmount: number;
+  checkIn: string; checkOut: string; startMin: number | null; endMin: number | null;
+  guestName: string; guestPhone: string; totalAmount: number;
   advanceAmount: number; status: string; holdExpiresAt: number | null; timezone: string; currency: string;
 }
 
@@ -58,7 +62,7 @@ async function findBooking(db: D1Database, token: string): Promise<BookingRow> {
     .prepare(
       `SELECT s.id, s.property_id AS propertyId, s.room_id AS roomId, p.slug, p.timezone, p.currency,
          r.name AS roomName, r.deposit_amount AS depositAmount, s.check_in AS checkIn, s.check_out AS checkOut,
-         s.guest_name AS guestName, s.guest_phone AS guestPhone, s.total_amount AS totalAmount,
+         s.start_min AS startMin, s.end_min AS endMin, s.guest_name AS guestName, s.guest_phone AS guestPhone, s.total_amount AS totalAmount,
          s.advance_amount AS advanceAmount, s.status, s.hold_expires_at AS holdExpiresAt
        FROM stays s JOIN rooms r ON r.id = s.room_id JOIN properties p ON p.id = s.property_id
        WHERE s.access_token = ?`,
@@ -88,7 +92,7 @@ async function toBooking(db: D1Database, row: BookingRow): Promise<Booking> {
   };
   return {
     property: toPublic(property),
-    roomName: row.roomName, checkIn: row.checkIn, checkOut: row.checkOut, guestName: row.guestName,
+    roomName: row.roomName, startMin: row.startMin, endMin: row.endMin, checkIn: row.checkIn, checkOut: row.checkOut, guestName: row.guestName,
     totalAmount: row.totalAmount, advanceAmount: row.advanceAmount, depositAmount: row.depositAmount,
     state: states[row.status] ?? "confirmed",
     expiresInMs,
@@ -98,6 +102,64 @@ async function toBooking(db: D1Database, row: BookingRow): Promise<Booking> {
       operator: c.operator, merchantName: c.merchantName, code: ussdFor(c.ussdCode, row.advanceAmount),
     })),
   };
+}
+
+interface HoldRequest {
+  id: string; roomId: string; unit: "night" | "nap"; checkIn: string; checkOut: string;
+  startMin: number | null; endMin: number | null; guestName: string; guestPhone: string;
+  /** Nombre de nuits, ou 1 pour une sieste. */
+  units: number;
+}
+
+async function holdRoom(db: D1Database, property: PropertyRow, input: HoldRequest) {
+  if (!property.channelCount) {
+    throw new HttpError(409, "not_bookable", "La réservation en ligne n'est pas encore ouverte. Appelez l'établissement.");
+  }
+  const now = Date.now();
+  const token = randomToken();
+  const price = input.unit === "nap" ? "nap_price" : "price_per_night";
+  const rate = await db
+    .prepare(`SELECT ${price} AS rate FROM rooms WHERE id = ? AND property_id = ? AND active = 1 AND ${price} > 0`)
+    .bind(input.roomId, property.id)
+    .first<number>("rate");
+  if (!rate) throw new HttpError(404, "room_not_found", "Cette chambre n'est plus proposée.");
+  const total = rate * input.units;
+  try {
+    const [, inserted] = await db.batch([
+      expireHolds(db, input.roomId, now),
+      db
+        .prepare(
+          `INSERT INTO stays (id, property_id, room_id, kind, status, unit, start_min, end_min, check_in, check_out,
+             guest_name, guest_phone, nightly_rate, total_amount, advance_amount, access_token, hold_expires_at,
+             created_at, updated_at)
+           SELECT ?, property_id, id, 'online', 'hold', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+           FROM rooms WHERE id = ? AND active = 1 AND ? > (
+             SELECT COUNT(*) FROM stays
+             WHERE property_id = ? AND guest_phone = ? AND status = 'hold' AND hold_expires_at > ? AND id <> ?)`,
+        )
+        .bind(
+          input.id, input.unit, input.startMin, input.endMin, input.checkIn, input.checkOut, input.guestName,
+          input.guestPhone, rate, total, advanceFor(total, property.advancePercent), token,
+          now + property.holdMinutes * 60_000, now, now,
+          input.roomId, MAX_HOLDS_PER_PHONE, property.id, input.guestPhone, now, input.id,
+        ),
+      claimNights(db, input.id, input.checkIn, input.checkOut),
+    ]);
+    if (!inserted?.meta.changes) {
+      throw new HttpError(409, "too_many_holds", "Vous avez déjà des réservations à payer ici. Terminez-les ou annulez-les d'abord.");
+    }
+    return { token, created: true };
+  } catch (error) {
+    if (!isUniqueViolation(error, "stays.id") && !isRoomTaken(error)) throw error;
+    // La même demande renvoyée après une coupure : une sieste se heurte à elle-même avant l'unicité de l'id.
+    const existing = await db
+      .prepare("SELECT access_token AS token FROM stays WHERE id = ? AND room_id = ? AND guest_phone = ?")
+      .bind(input.id, input.roomId, input.guestPhone)
+      .first<string>("token");
+    if (existing) return { token: existing, created: false };
+    if (isRoomTaken(error)) throw await conflictError(db, input.roomId, input.id, input.checkIn, input.checkOut);
+    throw new HttpError(409, "duplicate_id", "Cette demande a déjà été enregistrée.");
+  }
 }
 
 export const publicBooking = new Hono<AppEnv>()
@@ -112,76 +174,56 @@ export const publicBooking = new Hono<AppEnv>()
       throw new HttpError(400, "invalid_range", `Le séjour doit durer de 1 à ${MAX_ONLINE_NIGHTS} nuits.`);
     }
     assertDates(property, checkIn);
+    const now = Date.now();
     const { results } = await c.env.DB
       .prepare(
-        `SELECT id, name, category, capacity, price_per_night AS pricePerNight, deposit_amount AS depositAmount
+        `SELECT id, name, category, capacity, price_per_night AS pricePerNight, deposit_amount AS depositAmount,
+           nap_price AS napPrice
          FROM rooms WHERE property_id = ? AND active = 1 AND price_per_night > 0
            AND NOT EXISTS (
              SELECT 1 FROM room_nights n JOIN stays s ON s.id = n.stay_id
              WHERE n.room_id = rooms.id AND n.night >= ? AND n.night < ?
                AND (s.status <> 'hold' OR s.hold_expires_at > ?))
+           -- Même règle que room_nights_guard (migration 0004).
+           AND NOT EXISTS (
+             SELECT 1 FROM room_naps z JOIN stays s ON s.id = z.stay_id JOIN properties p ON p.id = s.property_id
+             WHERE z.room_id = rooms.id AND z.day >= ? AND z.day <= ?
+               AND (z.day > ? OR z.end_min > p.check_in_min) AND (z.day < ? OR z.start_min < p.check_out_min)
+               AND (s.status <> 'hold' OR s.hold_expires_at > ?))
          ORDER BY price_per_night, name`,
       )
-      .bind(property.id, checkIn, checkOut, Date.now())
+      .bind(property.id, checkIn, checkOut, now, checkIn, checkOut, checkIn, checkOut, now)
       .all<Room>();
     return c.json(results);
   })
   .post("/properties/:slug/holds", async (c) => {
     const input = await readBody(c, holdSchema);
     await limit(c, "hold", "");
-    const db = c.env.DB;
-    const property = await findProperty(db, c.req.param("slug"));
-    if (!property.channelCount) {
-      throw new HttpError(409, "not_bookable", "La réservation en ligne n'est pas encore ouverte. Appelez l'établissement.");
-    }
+    const property = await findProperty(c.env.DB, c.req.param("slug"));
     assertDates(property, input.checkIn);
-    const now = Date.now();
-    const token = randomToken();
-    const room = await db
-      .prepare(
-        "SELECT price_per_night AS price FROM rooms WHERE id = ? AND property_id = ? AND active = 1 AND price_per_night > 0",
-      )
-      .bind(input.roomId, property.id)
-      .first<{ price: number }>();
-    if (!room) throw new HttpError(404, "room_not_found", "Cette chambre n'est plus proposée.");
-    const total = room.price * nightsBetween(input.checkIn, input.checkOut);
-    try {
-      const [, inserted] = await db.batch([
-        expireHolds(db, input.roomId, now),
-        db
-          .prepare(
-            `INSERT INTO stays (id, property_id, room_id, kind, status, check_in, check_out, guest_name, guest_phone,
-               nightly_rate, total_amount, advance_amount, access_token, hold_expires_at, created_at, updated_at)
-             SELECT ?, property_id, id, 'online', 'hold', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-             FROM rooms WHERE id = ? AND active = 1 AND ? > (
-               SELECT COUNT(*) FROM stays
-               WHERE property_id = ? AND guest_phone = ? AND status = 'hold' AND hold_expires_at > ? AND id <> ?)`,
-          )
-          .bind(
-            input.id, input.checkIn, input.checkOut, input.guestName, input.guestPhone, room.price, total,
-            advanceFor(total, property.advancePercent), token, now + property.holdMinutes * 60_000, now, now,
-            input.roomId, MAX_HOLDS_PER_PHONE, property.id, input.guestPhone, now, input.id,
-          ),
-        claimNights(db, input.id, input.checkIn, input.checkOut),
-      ]);
-      if (!inserted?.meta.changes) {
-        throw new HttpError(409, "too_many_holds", "Vous avez déjà des réservations à payer ici. Terminez-les ou annulez-les d'abord.");
-      }
-    } catch (error) {
-      if (isUniqueViolation(error, "stays.id")) {
-        const existing = await db
-          .prepare("SELECT access_token AS token FROM stays WHERE id = ? AND room_id = ? AND guest_phone = ?")
-          .bind(input.id, input.roomId, input.guestPhone)
-          .first<string>("token");
-        if (existing) return c.json({ token: existing });
-        throw new HttpError(409, "duplicate_id", "Cette demande a déjà été enregistrée.");
-      }
-      if (isUniqueViolation(error, "room_nights")) {
-        throw await conflictError(db, input.roomId, input.id, input.checkIn, input.checkOut);
-      }
-      throw error;
-    }
-    return c.json({ token }, 201);
+    const nights = nightsBetween(input.checkIn, input.checkOut);
+    const { token, created } = await holdRoom(c.env.DB, property, {
+      ...input, unit: "night", startMin: null, endMin: null, units: nights,
+    });
+    return c.json({ token }, created ? 201 : 200);
+  })
+  .get("/properties/:slug/naps", async (c) => {
+    const property = await findProperty(c.env.DB, c.req.param("slug"));
+    const day = c.req.query("day") ?? "";
+    if (!isDate(day)) throw new HttpError(400, "invalid_range", "Choisissez un jour.");
+    assertDates(property, day);
+    return c.json(await listNapRooms(c.env.DB, property, day));
+  })
+  .post("/properties/:slug/nap-holds", async (c) => {
+    const { day, ...input } = await readBody(c, napHoldSchema);
+    await limit(c, "hold", "");
+    const property = await findProperty(c.env.DB, c.req.param("slug"));
+    assertDates(property, day);
+    const endMin = await napEnd(c.env.DB, property, day, input.startMin);
+    const { token, created } = await holdRoom(c.env.DB, property, {
+      ...input, unit: "nap", checkIn: day, checkOut: addDays(day, 1), endMin, units: 1,
+    });
+    return c.json({ token }, created ? 201 : 200);
   })
   .get("/bookings/:token", async (c) =>
     c.json(await toBooking(c.env.DB, await findBooking(c.env.DB, c.req.param("token")))))

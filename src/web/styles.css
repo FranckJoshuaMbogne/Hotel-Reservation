@@ -134,7 +134,7 @@ input, select {
 .calendar-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .calendar-head nav { display: flex; gap: 6px; }
 .calendar { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
-.line { display: grid; grid-template-columns: 84px repeat(var(--days), minmax(46px, 1fr)); min-width: max-content; grid-auto-flow: dense; }
+.line { display: grid; grid-template-columns: 84px repeat(var(--days), minmax(46px, 1fr)); min-width: calc(84px + var(--days) * 46px); grid-auto-flow: dense; }
 .line + .line { border-top: 1px solid var(--line); }
 .line > * { grid-row: 1; }
 .line .name {
@@ -237,3 +237,6 @@ dl { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 0; }
 dd { margin: 0; font-weight: 600; text-align: right; }
 input:disabled { background: var(--ground); color: var(--muted); }
 summary { min-height: 44px; display: list-item; align-content: center; cursor: pointer; }
+.times { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 8px; }
+.times button { padding: 0; font-variant-numeric: tabular-nums; }
+.stay.nap { min-height: 32px; margin-top: 0; padding: 0; text-align: center; font-variant-numeric: tabular-nums; }

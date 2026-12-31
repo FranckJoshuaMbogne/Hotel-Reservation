@@ -11,6 +11,20 @@ export function Field({ label, hint, ...input }: { label: string; hint?: string 
   );
 }
 
+export function Select({ label, value, options, onChange }: {
+  label: string; value: string; options: string[]; onChange: (value: string) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <select id={id} value={value} onChange={(event) => onChange(event.target.value)}>
+        {options.map((option) => <option key={option}>{option}</option>)}
+      </select>
+    </div>
+  );
+}
+
 export function Choice<T extends string>({ legend, name, options, value, onChange }: {
   legend: string;
   name: string;

@@ -140,8 +140,8 @@ test("la page publique ne révèle rien des autres clients ni des autres établi
   await expect(h.book({ roomId: other.rooms[0]!.id })).rejects.toThrow("room_not_found");
   const page = await h.guest.call<object>("GET", `/public/properties/${h.slug}`);
   expect(Object.keys(page.body).sort()).toEqual(
-    ["accentColor", "bookable", "brandColor", "city", "currency", "district", "logoPath", "name", "phone", "slug",
-      "today", "type"]);
+    ["accentColor", "bookable", "brandColor", "city", "currency", "district", "logoPath", "name", "napMinutes", "naps",
+      "phone", "slug", "today", "type"]);
 });
 
 test("codes marchands invalides refusés ; acompte arrondi à la centaine", async () => {

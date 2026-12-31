@@ -52,6 +52,20 @@ export interface Me {
   properties: Property[];
 }
 
+/** Horaires en minutes depuis minuit, heure de l'établissement. */
+export interface Schedule {
+  checkInMin: number;
+  checkOutMin: number;
+  napOpenMin: number;
+  napCloseMin: number;
+  napMinutes: number;
+}
+
+export interface NapRoom extends Room {
+  /** Débuts possibles ce jour-là, en minutes depuis minuit. */
+  starts: number[];
+}
+
 export interface Room {
   id: string;
   name: string;
@@ -59,11 +73,17 @@ export interface Room {
   capacity: number;
   pricePerNight: number;
   depositAmount: number;
+  /** 0 : pas de sieste dans cette chambre. */
+  napPrice: number;
 }
 
 export interface Stay {
   id: string;
   roomId: string;
+  unit: "night" | "nap";
+  /** Heures d'une sieste, le jour checkIn ; null pour une nuit. */
+  startMin: number | null;
+  endMin: number | null;
   kind: "online" | "direct" | "blocked";
   status: "hold" | "verifying" | "confirmed" | "checked_in" | "checked_out";
   checkIn: string;
@@ -78,12 +98,16 @@ export interface Calendar {
   today: string;
   from: string;
   days: number;
+  schedule: Schedule;
   rooms: Room[];
   stays: Stay[];
 }
 
 export interface PublicProperty extends Pick<Property, "slug" | "name" | "type" | "city" | "district" | "phone" | "currency">, Branding {
   today: string;
+  /** Vrai si au moins une chambre se vend à la sieste. */
+  naps: boolean;
+  napMinutes: number;
   /** Faux tant que l'établissement n'a enregistré aucun code marchand. */
   bookable: boolean;
 }
@@ -91,6 +115,8 @@ export interface PublicProperty extends Pick<Property, "slug" | "name" | "type" 
 export interface Booking {
   property: PublicProperty;
   roomName: string;
+  startMin: number | null;
+  endMin: number | null;
   checkIn: string;
   checkOut: string;
   guestName: string;
@@ -116,6 +142,8 @@ export interface PaymentToHandle {
   refundedAmount: number;
   declaredAt: number;
   roomName: string;
+  startMin: number | null;
+  endMin: number | null;
   checkIn: string;
   checkOut: string;
   guestName: string;

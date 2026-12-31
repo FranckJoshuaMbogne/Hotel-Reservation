@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { PropertyForm } from "../components/PropertyForm";
 import { PaymentSettingsForm } from "../components/PaymentSettingsForm";
+import { ScheduleForm } from "../components/ScheduleForm";
 import { CopyButton, ErrorText, Sheet } from "../components/ui";
 import { useAction } from "../hooks";
 import { useSession } from "../session";
@@ -27,6 +28,7 @@ export function SettingsPage({ onSignedOut }: { onSignedOut: () => void }) {
         </div>
       </section>
       {canManage && <PaymentSettingsForm key={`pay-${property.id}`} />}
+      {canManage && <ScheduleForm key={`time-${property.id}`} />}
       {canManage && (
         <section>
           <h2>{property.name}</h2>

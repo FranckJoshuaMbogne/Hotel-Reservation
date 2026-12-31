@@ -23,6 +23,23 @@ export function listNights(checkIn: string, checkOut: string): string[] {
   return Array.from({ length: nightsBetween(checkIn, checkOut) }, (_, i) => addDays(checkIn, i));
 }
 
+/** Minutes écoulées depuis minuit, heure de l'établissement. */
+export function minutesIn(timezone: string, now = Date.now()): number {
+  const [hours, minutes] = new Intl.DateTimeFormat("en-GB", {
+    timeZone: timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).format(now).split(":").map(Number);
+  return hours! * 60 + minutes!;
+}
+
+/** 630 donne "10:30", le format des champs heure du navigateur. */
+export const toTime = (minutes: number) =>
+  `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+
+export function fromTime(time: string): number {
+  const [hours = 0, minutes = 0] = time.split(":").map(Number);
+  return hours * 60 + minutes;
+}
+
 export function todayIn(timezone: string, now = Date.now()): string {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: timezone,

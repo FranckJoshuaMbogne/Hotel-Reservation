@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import { addDays, listNights, nightsBetween } from "../../shared/dates";
+import { addDays, listNights, nightsBetween, toTime } from "../../shared/dates";
 import { type StayTarget, StaySheet } from "../components/StaySheet";
 import { ErrorText } from "../components/ui";
-import { dayNumber, describeStay, longDate, shortDate, weekday } from "../format";
+import { dayNumber, describeStay, longDate, period, shortDate, weekday } from "../format";
 import { useCalendar } from "../hooks";
 import { useSession } from "../session";
 
@@ -44,11 +44,14 @@ export function CalendarPage() {
             ))}
           </div>
           {data.rooms.map((room) => {
-            const stays = data.stays.filter((stay) => stay.roomId === room.id);
+            const own = data.stays.filter((stay) => stay.roomId === room.id);
+            const stays = own.filter((stay) => stay.unit === "night");
+            const naps = own.filter((stay) => stay.unit === "nap").sort((a, b) => (a.startMin ?? 0) - (b.startMin ?? 0));
+            const rows = 1 + Math.max(0, ...naps.map((nap) => naps.filter((n) => n.checkIn === nap.checkIn).length));
             const isTaken = (date: string) => stays.some((s) => s.checkIn <= date && date < s.checkOut);
             return (
               <div className="line" key={room.id}>
-                <span className="name">{room.name}</span>
+                <span className="name" style={{ gridRow: `1 / ${rows + 1}` }}>{room.name}</span>
                 {dates.map((date, i) => !isTaken(date) && (
                   <button key={date} type="button" className="cell" style={{ gridColumn: i + 2 }} disabled={date < oldest}
                     aria-label={`Chambre ${room.name}, libre ${longDate(date)}`} onClick={() => setTarget({ room, date })} />
@@ -64,6 +67,15 @@ export function CalendarPage() {
                       onClick={() => setTarget({ room, stay })}><span>{label}</span></button>
                   );
                 })}
+                {naps.map((nap) => (
+                  <button key={nap.id} type="button" className={`stay nap ${describeStay(nap).tone}`}
+                    style={{
+                      gridColumn: nightsBetween(data.from, nap.checkIn) + 2,
+                      gridRow: 2 + naps.filter((n) => n.checkIn === nap.checkIn).indexOf(nap),
+                    }}
+                    aria-label={`Chambre ${room.name}, sieste ${period(nap)}`}
+                    onClick={() => setTarget({ room, stay: nap })}>{toTime(nap.startMin ?? 0)}</button>
+                ))}
               </div>
             );
           })}
@@ -72,7 +84,7 @@ export function CalendarPage() {
       {data.rooms.length > 0 && (
         <p className="legend"><i className="guest" />Client <i className="pending" />En attente <i className="blocked" />Indisponible</p>
       )}
-      {target && <StaySheet target={target} today={data.today} onClose={() => setTarget(undefined)} onSaved={reload} />}
+      {target && <StaySheet target={target} today={data.today} schedule={data.schedule} onClose={() => setTarget(undefined)} onSaved={reload} />}
     </main>
   );
 }

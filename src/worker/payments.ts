@@ -1,9 +1,9 @@
 import type { z } from "zod";
 import type { Operator, PaymentSettings, PaymentsToHandle, PaymentToHandle, Property } from "../shared/api";
 import type { refundSchema } from "../shared/schemas";
-import { todayIn } from "../shared/dates";
+import { minutesIn, todayIn } from "../shared/dates";
 import { HttpError, isUniqueViolation } from "./http";
-import { claimNights, expireHolds } from "./stays";
+import { claimNights, expireHolds, isRoomTaken } from "./stays";
 
 export async function readPaymentSettings(db: D1Database, propertyId: string): Promise<PaymentSettings> {
   const [property, channels] = await Promise.all([
@@ -36,7 +36,7 @@ export async function listToHandle(db: D1Database, propertyId: string): Promise<
       `SELECT * FROM (
          SELECT p.id, p.status, p.operator, p.reference, p.amount, p.received_amount AS receivedAmount,
            (SELECT COALESCE(SUM(amount), 0) FROM refunds WHERE payment_id = p.id) AS refundedAmount,
-           p.declared_at AS declaredAt, r.name AS roomName, s.check_in AS checkIn, s.check_out AS checkOut,
+           p.declared_at AS declaredAt, r.name AS roomName, s.start_min AS startMin, s.end_min AS endMin, s.check_in AS checkIn, s.check_out AS checkOut,
            s.guest_name AS guestName, s.guest_phone AS guestPhone, s.status IN ('expired', 'cancelled') AS roomLost
          FROM payments p JOIN stays s ON s.id = p.stay_id JOIN rooms r ON r.id = s.room_id
          WHERE p.property_id = ? AND p.status IN ('declared', 'confirmed')
@@ -56,6 +56,7 @@ export interface DeclaringStay {
   roomId: string;
   checkIn: string;
   checkOut: string;
+  startMin: number | null;
   timezone: string;
   currency: string;
   advanceAmount: number;
@@ -78,26 +79,28 @@ export async function declarePayment(db: D1Database, stay: DeclaringStay, operat
       )
       .bind(crypto.randomUUID(), operator, stay.currency, reference, now, now, now, stay.id);
   const reclaim = [
+    // Libère les holds échus, le nôtre compris : la ligne suivante le réactive aussitôt.
+    expireHolds(db, stay.roomId, now),
     db
       .prepare(
         `UPDATE stays SET status = 'verifying', hold_expires_at = NULL, updated_at = ?
          WHERE id = ? AND status IN ('hold', 'expired')`,
       )
       .bind(now, stay.id),
-    // Après la ligne précédente, seuls les holds échus des autres clients sont libérés.
-    expireHolds(db, stay.roomId, now),
     claimNights(db, stay.id, stay.checkIn, stay.checkOut),
     insert("'verifying'"),
   ];
   const recordOnly = [expireHolds(db, stay.roomId, now), insert("'expired'")];
 
   try {
-    const started = stay.checkIn < todayIn(stay.timezone);
+    const today = todayIn(stay.timezone);
+    const started = stay.checkIn < today ||
+      (stay.startMin !== null && stay.checkIn === today && stay.startMin <= minutesIn(stay.timezone));
     let results: D1Result[];
     try {
       results = await db.batch(started ? recordOnly : reclaim);
     } catch (error) {
-      if (!isUniqueViolation(error, "room_nights")) throw error;
+      if (!isRoomTaken(error)) throw error;
       results = await db.batch(recordOnly);
     }
     if (!results.at(-1)?.meta.changes) {
@@ -162,7 +165,7 @@ export async function confirmPayment(
     if (!results[3]?.meta.changes) throw alreadyReviewed();
     return { roomLost: !results[1]?.meta.changes };
   } catch (error) {
-    if (!isUniqueViolation(error, "room_nights")) throw error;
+    if (!isRoomTaken(error)) throw error;
     const { meta } = await markReceived.run();
     if (!meta.changes) throw alreadyReviewed();
     return { roomLost: true };
